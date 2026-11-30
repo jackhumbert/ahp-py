@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -101,16 +102,19 @@ class FileResourceServer:
     def _contain(self, uri: str) -> Path:
         candidate = path_from_uri(uri)
         resolved = candidate.resolve()
-        for root in self._roots:
-            if resolved == root or root in resolved.parents:
-                if not self._follow_symlinks and candidate != resolved and candidate.is_symlink():
-                    raise PermissionDenied(-32009, f"symlink not followed: {uri}")
-                return resolved
+        if self._served(resolved):
+            if not self._follow_symlinks and candidate != resolved and candidate.is_symlink():
+                raise PermissionDenied(-32009, f"symlink not followed: {uri}")
+            return resolved
         raise PermissionDenied(
             -32009,
             f"{uri} is outside every served root",
             _needs(uri, write=False),
         )
+
+    def _served(self, resolved: Path) -> bool:
+        """Whether an already resolved path is a served root or under one."""
+        return any(resolved == root or root in resolved.parents for root in self._roots)
 
     def _require_writable(self, uri: str) -> None:
         if not self._writable:
@@ -155,15 +159,33 @@ class FileResourceServer:
         path = self._contain(uri)
         if not path.is_dir():
             raise NotFound(-32008, f"not a directory: {uri}")
-        # `DirectoryEntry` is `{name, type}` and nothing else. A `uri` here would
+        # `DirectoryEntry` is `{name, type, isSymlink?}`. A `uri` here would
         # be redundant -- the caller joins `name` onto the directory it asked
         # about -- and `kind` is the key nobody reads, so a host keying on `type`
         # per the schema sees every directory as a file and tries to read it.
-        entries = [
-            {"name": child.name, "type": "directory" if child.is_dir() else "file"}
-            for child in sorted(path.iterdir())
-        ]
-        return {"entries": entries}
+        return {"entries": [self._entry(child) for child in sorted(path.iterdir())]}
+
+    def _entry(self, child: Path) -> JsonObject:
+        """One `DirectoryEntry`.
+
+        `is_dir()` follows a link wherever it goes, so on its own it told a
+        peer what lies outside every root. A link has its target's type only
+        where `_contain` would follow it, and is otherwise a `file`, the spec's
+        fallback for a target the access policy does not permit.
+        """
+        if not _is_link(child):
+            return {"name": child.name, "type": "directory" if child.is_dir() else "file"}
+        directory = False
+        if self._follow_symlinks:
+            # A loop is a `RuntimeError` before Python 3.13.
+            with contextlib.suppress(OSError, RuntimeError):
+                target = child.resolve()
+                directory = self._served(target) and target.is_dir()
+        return {
+            "name": child.name,
+            "type": "directory" if directory else "file",
+            "isSymlink": True,
+        }
 
     def _resource_resolve(self, params: Mapping[str, Any]) -> JsonObject:
         uri = _required(params, "uri")
@@ -467,6 +489,13 @@ def _needs(uri: str, *, write: bool = True) -> JsonObject:
     request: JsonObject = {"channel": "ahp-root://", "uri": uri}
     request["write" if write else "read"] = True
     return {"request": request}
+
+
+def _is_link(path: Path) -> bool:
+    """A symlink, or on Windows a junction, which `is_symlink()` does not count."""
+    # `Path.is_junction` is new in Python 3.12.
+    is_junction = getattr(path, "is_junction", None)
+    return path.is_symlink() or (is_junction is not None and bool(is_junction()))
 
 
 def _resource_type(path: Path, *, follow: bool) -> str:

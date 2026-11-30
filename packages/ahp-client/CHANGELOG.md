@@ -6,6 +6,12 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Security — a listing no longer tells what a link outside the roots points at
+
+- `FileResourceServer` gave a listed link its target's `type` wherever the target was. It now
+  does so only with `follow_symlinks=True` and a target under a served root; every other link
+  is a `file`. Links, Windows junctions included, carry `isSymlink: true`.
+
 ### Added — `fetch_deferred_turns` and `create_search` (upstream `main` @ `5c4fd945`)
 
 - Wrappers for the two new commands, which makes 34. This client does not declare

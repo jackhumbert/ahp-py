@@ -958,7 +958,7 @@ class WindowsRootedFilesystemResourceProvider(RootedFilesystemResourceProvider):
         depth = self._win_ancestor(uri)
         if depth is not None:
             return [DirectoryEntry(name=self._root_parts[depth], type="directory")]
-        handle, stats, _resolved = self._win_walk(self._win_relative(uri))
+        handle, stats, resolved = self._win_walk(self._win_relative(uri))
         try:
             if not stats.is_dir:
                 raise errors.invalid_params(f"{uri} is not a directory")
@@ -975,17 +975,39 @@ class WindowsRootedFilesystemResourceProvider(RootedFilesystemResourceProvider):
                 # A name only the NT layer can create (`foo.`, `CON`): no URI
                 # this jail accepts can address it, so it is not offered.
                 continue
-            # A junction or directory symlink carries the directory attribute
-            # itself, so a link is typed by what it claims to be without the
-            # target ever being touched -- unlike a stat, which would follow it
-            # out of the root to find out.
+            directory, link = bool(attributes & _FILE_ATTRIBUTE_DIRECTORY), False
+            if attributes & _FILE_ATTRIBUTE_REPARSE_POINT:
+                directory, link = self._win_reparse_entry([*resolved, name], directory)
             entries.append(
                 DirectoryEntry(
                     name=name,
-                    type="directory" if attributes & _FILE_ATTRIBUTE_DIRECTORY else "file",
+                    type="directory" if directory else "file",
+                    is_symlink=link,
                 )
             )
         return entries
+
+    def _win_reparse_entry(self, parts: list[str], directory: bool) -> tuple[bool, bool]:
+        """`(is a directory, is a link)` for a listed reparse point.
+
+        A junction or directory symlink carries the directory attribute itself,
+        which says what its target is (or was) wherever that lies. So a link is
+        typed by walking it, as a read would, and one the walk refuses is a
+        file. A reparse point that is not a link (a cloud file, say) is typed
+        by its own attribute, *directory*.
+        """
+        try:
+            if self._win_lstat(parts) is None:
+                return directory, False
+        except (errors.AhpError, OSError):
+            # Gone or unopenable, so it may be a link: nothing more is said.
+            return False, False
+        try:
+            handle, stats, _resolved = self._win_walk(parts)
+        except (errors.AhpError, OSError):
+            return False, True
+        self._w.close(handle)
+        return stats.is_dir, True
 
     # ─── the write half: refused ─────────────────────────────────────────
 

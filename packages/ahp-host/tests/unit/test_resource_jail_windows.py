@@ -262,11 +262,19 @@ class TestEscapes:
         assert await _denied(provider.resolve(target)) == -32009
         assert await _denied(provider.list_dir(_uri(root / "door"))) == -32009
 
-    async def test_a_junction_is_listed_without_being_followed(self, jail: Jail) -> None:
+    async def test_a_junction_out_of_the_root_is_listed_as_a_file(self, jail: Jail) -> None:
+        """Its own directory attribute would say what is outside the root."""
         provider, root, outside = jail
         _junction(outside, root / "door")
-        entries = {e.name: e.type for e in await provider.list_dir(_uri(root))}
-        assert entries["door"] == "directory"
+        entries = {e.name: e.to_wire() for e in await provider.list_dir(_uri(root))}
+        assert entries["door"] == {"name": "door", "type": "file", "isSymlink": True}
+
+    async def test_a_junction_within_the_root_is_listed_as_a_directory(self, jail: Jail) -> None:
+        provider, root, _ = jail
+        _junction(root / "sub", root / "alias")
+        entries = {e.name: e.to_wire() for e in await provider.list_dir(_uri(root))}
+        assert entries["alias"] == {"name": "alias", "type": "directory", "isSymlink": True}
+        assert entries["sub"] == {"name": "sub", "type": "directory"}
 
     async def test_a_junction_within_the_root_is_followed(self, jail: Jail) -> None:
         provider, root, _ = jail

@@ -175,6 +175,34 @@ async def test_a_symlink_escaping_the_root_is_denied(tmp_path: Path) -> None:
         await server.handle("resourceRead", {"uri": file_uri(root / "escape")})
 
 
+async def test_a_listed_link_tells_nothing_about_what_is_outside(tmp_path: Path) -> None:
+    """A link's `type` is its target's only when this server would follow it,
+    and otherwise the `file` fallback; `is_dir()` alone follows it anywhere."""
+    root = tmp_path / "root"
+    (root / "sub").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (root / "escape").symlink_to(tmp_path / "outside")
+    (root / "inside").symlink_to("sub")
+    (root / "chained").symlink_to("escape")
+    (root / "loop").symlink_to("loop")
+
+    async def listed(server: FileResourceServer) -> dict[str, Any]:
+        result = await server.handle("resourceList", {"uri": file_uri(root)})
+        return {entry.pop("name"): entry for entry in result["entries"]}
+
+    link = {"type": "file", "isSymlink": True}
+    expected = {
+        "chained": link,
+        "escape": link,
+        "inside": link,
+        "loop": link,
+        "sub": {"type": "directory"},
+    }
+    assert await listed(FileResourceServer(root)) == expected
+    expected["inside"] = {"type": "directory", "isSymlink": True}
+    assert await listed(FileResourceServer(root, follow_symlinks=True)) == expected
+
+
 async def test_a_missing_file_is_not_found_not_denied(tmp_path: Path) -> None:
     """The difference matters: denied means "ask for access", not found means
     "stop asking"."""

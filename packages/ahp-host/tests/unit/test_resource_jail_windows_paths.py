@@ -16,6 +16,8 @@ import struct
 import sys
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from ahp_protocol.errors import AhpError
@@ -341,6 +343,56 @@ class TestConstruction:
     def test_the_windows_class_says_why_it_cannot_run_here(self, tmp_path: Path) -> None:
         with pytest.raises(OSError, match="Win32"):
             WindowsRootedFilesystemResourceProvider(tmp_path)
+
+
+_REFUSED = AhpError(-32009, "refused")
+
+
+@pytest.mark.parametrize(
+    ("lstat", "walk", "attribute", "expected"),
+    [
+        # A link the walk refuses: its own directory attribute is not repeated.
+        ("link", _REFUSED, True, (False, True)),
+        # One the walk follows takes its target's type, not its own.
+        ("link", True, False, (True, True)),
+        ("link", False, True, (False, True)),
+        # Not a link (a cloud file, say): its own attribute, and never walked.
+        (None, None, True, (True, False)),
+        (None, None, False, (False, False)),
+        # Unopenable, so it may be a link out of the root.
+        (_REFUSED, None, True, (False, False)),
+    ],
+)
+def test_a_listed_reparse_point_is_typed_by_the_walk(
+    monkeypatch: pytest.MonkeyPatch,
+    lstat: Any,
+    walk: Any,
+    attribute: bool,
+    expected: tuple[bool, bool],
+) -> None:
+    """The listing's decision, without NT handles; real junctions are in
+    `test_resource_jail_windows.py`."""
+    provider: Any = object.__new__(WindowsRootedFilesystemResourceProvider)
+    closed: list[int] = []
+    provider._w = SimpleNamespace(close=closed.append)
+    walked: list[list[str]] = []
+
+    def fake_lstat(parts: list[str]) -> Any:
+        if isinstance(lstat, AhpError):
+            raise lstat
+        return lstat
+
+    def fake_walk(parts: list[str]) -> Any:
+        walked.append(parts)
+        if isinstance(walk, AhpError):
+            raise walk
+        return 7, SimpleNamespace(is_dir=walk), parts
+
+    monkeypatch.setattr(provider, "_win_lstat", fake_lstat)
+    monkeypatch.setattr(provider, "_win_walk", fake_walk)
+    assert provider._win_reparse_entry(["sub", "door"], attribute) == expected
+    assert walked == ([] if walk is None else [["sub", "door"]])
+    assert closed == ([7] if isinstance(walk, bool) else [])
 
 
 def test_windows_serves_is_drive_aware_and_case_insensitive() -> None:

@@ -106,6 +106,58 @@ class TestReading:
         assert entries == {"hello.txt": "file", "sub": "directory"}
 
 
+class TestListedLinks:
+    """`DirectoryEntry`: a link's `type` is its target's only when the target may
+    be inspected, and otherwise the `file` fallback, with `isSymlink` either way."""
+
+    async def test_a_link_out_of_the_root_never_tells_what_it_points_at(
+        self, jail: tuple[RootedFilesystemResourceProvider, Path, Path]
+    ) -> None:
+        """A stat follows the link out of the root, and whether the answer is a
+        directory is then something the listing tells about the outside."""
+        provider, root, outside = jail
+        (root / "sub" / "absolute").symlink_to(outside)
+        (root / "sub" / "relative").symlink_to("../../outside")
+        (root / "sub" / "file").symlink_to(outside / "secret.txt")
+        # Inside, but only by way of a second link that leaves.
+        (root / "sub" / "chained").symlink_to("absolute")
+        wire = [entry.to_wire() for entry in await provider.list_dir(_uri(root / "sub"))]
+        assert wire == [
+            {"name": "absolute", "type": "file", "isSymlink": True},
+            {"name": "chained", "type": "file", "isSymlink": True},
+            {"name": "file", "type": "file", "isSymlink": True},
+            {"name": "nested.txt", "type": "file"},
+            {"name": "relative", "type": "file", "isSymlink": True},
+        ]
+
+    async def test_a_link_within_the_root_has_its_targets_type(
+        self, jail: tuple[RootedFilesystemResourceProvider, Path, Path]
+    ) -> None:
+        provider, root, _ = jail
+        (root / "alias").symlink_to(root / "hello.txt")
+        (root / "door").symlink_to("sub")
+        (root / "broken").symlink_to("nowhere")
+        (root / "loop").symlink_to("loop")
+        (root / "sub" / "up").symlink_to("..")
+        wire = {e.name: e.to_wire() for e in await provider.list_dir(_uri(root))}
+        assert wire["door"] == {"name": "door", "type": "directory", "isSymlink": True}
+        for name in ("alias", "broken", "loop"):
+            assert wire[name] == {"name": name, "type": "file", "isSymlink": True}
+        assert wire["sub"] == {"name": "sub", "type": "directory"}
+        # Listed through a link, so the entry's own link is relative to `sub`.
+        through = {e.name: e.type for e in await provider.list_dir(_uri(root / "door"))}
+        assert through["up"] == "directory"
+
+    async def test_a_provider_that_follows_nothing_lists_links_as_files(
+        self, jail: tuple[RootedFilesystemResourceProvider, Path, Path]
+    ) -> None:
+        _provider, root, _ = jail
+        (root / "door").symlink_to("sub")
+        provider = RootedFilesystemResourceProvider(root, follow_symlinks=False)
+        (door,) = [e for e in await provider.list_dir(_uri(root)) if e.name == "door"]
+        assert door.to_wire() == {"name": "door", "type": "file", "isSymlink": True}
+
+
 class TestEscapes:
     async def test_dot_dot_is_refused(
         self, jail: tuple[RootedFilesystemResourceProvider, Path, Path]

@@ -10,6 +10,16 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Security — a listing no longer tells what a link outside the root points at
+
+- `resourceList` gave a link its target's `type` even when the target was outside the root, so
+  a listing told whether that path was a directory (never its name or contents). On POSIX the
+  listing `stat`ed through the link; on Windows it used the link's own directory attribute. A
+  link is now walked like a read, and one the jail would not follow is a `file`, as upstream
+  now specifies.
+- `DirectoryEntry.is_symlink` is sent as `isSymlink: true` for a link (a Windows junction
+  included) and left out otherwise. With `follow_symlinks=False` every link is a `file`.
+
 ### Changed — answers for the new upstream `main` @ `5c4fd945` features
 
 - `root/modelSourceRegisterRequested`, `root/modelSourceRemoved` and `search/queryChanged`

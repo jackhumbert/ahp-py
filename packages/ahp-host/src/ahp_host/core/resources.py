@@ -114,10 +114,16 @@ class ResourceContent:
 @dataclass(frozen=True)
 class DirectoryEntry:
     name: str
+    #: For a link, its target's type if the provider may follow it there, and
+    #: `file` otherwise: anything else describes what the provider cannot serve.
     type: Literal["file", "directory"]
+    is_symlink: bool = False
 
-    def to_wire(self) -> dict[str, str]:
-        return {"name": self.name, "type": self.type}
+    def to_wire(self) -> dict[str, Any]:
+        wire: dict[str, Any] = {"name": self.name, "type": self.type}
+        if self.is_symlink:
+            wire["isSymlink"] = True
+        return wire
 
 
 @runtime_checkable
@@ -592,7 +598,7 @@ class RootedFilesystemResourceProvider:
         ancestor = self._strict_ancestor(uri)
         if ancestor is not None:
             return self._ancestor_entry(ancestor)
-        fd, stats, _resolved = self._walk(self._relative(uri))
+        fd, stats, resolved = self._walk(self._relative(uri))
         try:
             if not stat.S_ISDIR(stats.st_mode):
                 raise errors.invalid_params(f"{uri} is not a directory")
@@ -604,26 +610,36 @@ class RootedFilesystemResourceProvider:
                     # Vanished between listing and stat. Skipped rather than
                     # failing the whole listing over one racing entry.
                     continue
-                if stat.S_ISLNK(child.st_mode):
-                    # Reported by what it points at, so a client sees the same
-                    # `type` it would get from `resourceResolve`. A link out of
-                    # the jail is unreadable and is listed as a file.
-                    child = self._stat_link_target(fd, name) or child
+                link = stat.S_ISLNK(child.st_mode)
+                directory = (
+                    self._links_to_directory(resolved / name)
+                    if link
+                    else stat.S_ISDIR(child.st_mode)
+                )
                 entries.append(
                     DirectoryEntry(
                         name=name,
-                        type="directory" if stat.S_ISDIR(child.st_mode) else "file",
+                        type="directory" if directory else "file",
+                        is_symlink=link,
                     )
                 )
             return entries
         finally:
             os.close(fd)
 
-    def _stat_link_target(self, fd: int, name: str) -> os.stat_result | None:
+    def _links_to_directory(self, link: PurePosixPath) -> bool:
+        """Whether a listed link leads to a directory this jail would serve.
+
+        Walked like any read, never `os.stat`ed: that has the kernel follow the
+        link, out of the root too, so a listing told what is outside it. A link
+        the walk refuses, or cannot finish, is listed as a file.
+        """
         try:
-            return os.stat(name, dir_fd=fd)
-        except OSError:
-            return None
+            fd, stats, _resolved = self._walk(link)
+        except (errors.AhpError, OSError):
+            return False
+        os.close(fd)
+        return stat.S_ISDIR(stats.st_mode)
 
     # ─── the write half ──────────────────────────────────────────────────
 
