@@ -99,9 +99,32 @@ async def link(*signals: ShutdownSignal) -> Any:
     finally:
         for waiter in waiters:
             waiter.cancel()
-        for waiter in waiters:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await waiter
+            waiter.add_done_callback(_retrieve)
+        # Never `await waiter` under a `suppress(CancelledError)`: a cancellation
+        # of the CALLER that lands in that await is the same exception, and was
+        # swallowed with the waiter's own. `connect()` ends here, so a task
+        # cancelled just before it returned ran on as if nobody had asked it to
+        # stop. `asyncio.wait` raises only for the caller.
+        if waiters:
+            await asyncio.wait(waiters)
+
+
+def _retrieve(task: asyncio.Future[Any]) -> None:
+    """Mark a discarded task's exception as seen, so asyncio does not report it."""
+    if not task.cancelled():
+        task.exception()
+
+
+def _cancel_requests() -> int:
+    """How many times the current task has been cancelled, and not uncancelled.
+
+    What tells a genuine `Task.cancel()` from `race()`'s own "a signal fired",
+    which is a fresh `CancelledError` in a task nobody is cancelling -- including
+    when the two coincide. A task that absorbed an earlier cancellation still
+    counts it, so in a task that is not ours compare with the count on the way in.
+    """
+    task = asyncio.current_task()
+    return task.cancelling() if task is not None else 0
 
 
 async def race(awaitable: Awaitable[Any], waiters: Sequence[asyncio.Future[Any]]) -> Any:
@@ -112,7 +135,14 @@ async def race(awaitable: Awaitable[Any], waiters: Sequence[asyncio.Future[Any]]
     unrelated to the code that caused it.
     """
     primary = asyncio.ensure_future(awaitable)
-    done, _ = await asyncio.wait([primary, *waiters], return_when=asyncio.FIRST_COMPLETED)
+    try:
+        done, _ = await asyncio.wait([primary, *waiters], return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        # `asyncio.wait` leaves what it waits on running when it is cancelled.
+        # The waiters are `link`'s to cancel; the primary is ours.
+        primary.add_done_callback(_retrieve)
+        primary.cancel()
+        raise
     if primary in done:
         return primary.result()
     primary.cancel()
@@ -294,13 +324,15 @@ class HostRuntime:
         is unsatisfiable against `-32005`, a policy close, or an exhausted
         attempt budget, and the caller hangs with no exception to catch.
         """
+        # This runs in the caller's task, which may carry an older cancellation.
+        before = _cancel_requests()
         async with link(self._shutdown, self._terminal) as waiters:
             try:
                 await race(self._connected.wait(), waiters)
             except asyncio.CancelledError:
                 # Only the terminal arm is ours to translate; a shutdown -- or a
                 # genuine cancellation of the caller -- still unwinds as one.
-                if not self._terminal.triggered:
+                if not self._terminal.triggered or _cancel_requests() > before:
                     raise
         if self._connected.is_set() or not self._terminal.triggered:
             return
@@ -428,8 +460,13 @@ class HostRuntime:
                     return
                 delay = policy.delay_with_jitter(attempt)
                 async with link(self._shutdown, self._manual) as waiters:
-                    with contextlib.suppress(asyncio.CancelledError):
+                    try:
                         await race(asyncio.sleep(delay), waiters)
+                    except asyncio.CancelledError:
+                        # A signal ends the wait; a cancellation of the
+                        # supervisor ends the supervisor, as in `_drain`.
+                        if _cancel_requests():
+                            raise
                 self._manual.reset()
                 continue
 
@@ -465,7 +502,7 @@ class HostRuntime:
             # data for the retry loop, which resets the trigger and dials again
             # immediately. A shutdown -- or a genuine cancellation of the
             # supervisor -- must keep unwinding as cancellation.
-            if self._manual.triggered and not self._shutdown.triggered:
+            if self._manual.triggered and not self._shutdown.triggered and not _cancel_requests():
                 raise HostNotConnected(
                     f"{self._config.label} attempt aborted by reconnect_now()"
                 ) from None
@@ -681,10 +718,8 @@ class HostRuntime:
                     # to absorb. Returning on the second made `_supervise`
                     # treat it as a disconnect and reconnect, so the task
                     # could never be cancelled and `asyncio.run()` hung on
-                    # exit. `cancelling()` tells the two apart exactly,
-                    # including when a signal and a real cancel coincide.
-                    task = asyncio.current_task()
-                    if task is not None and task.cancelling():
+                    # exit. `_cancel_requests()` tells the two apart exactly.
+                    if _cancel_requests():
                         raise
                     return
                 if event is None:

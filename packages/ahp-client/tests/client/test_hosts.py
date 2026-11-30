@@ -432,6 +432,124 @@ async def test_race_awaits_the_loser_so_asyncio_never_reports_an_orphan() -> Non
             await race(asyncio.sleep(5), waiters)
 
 
+async def test_link_keeps_a_cancellation_that_lands_while_it_detaches() -> None:
+    """Detaching awaits the cancelled waiters, and suppressing their
+    `CancelledError` there swallowed the caller's own: the task carried on as
+    if nobody had cancelled it, and nobody cancels twice."""
+    survived: list[int] = []
+    for steps in range(8):
+        leaving = asyncio.Event()
+
+        async def body(leaving: asyncio.Event = leaving) -> None:
+            async with link(ShutdownSignal("a"), ShutdownSignal("b")):
+                await asyncio.sleep(0)
+                leaving.set()
+            await asyncio.Event().wait()
+
+        task = asyncio.create_task(body())
+        await leaving.wait()
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        task.cancel()
+        done, _ = await asyncio.wait([task], timeout=0.2)
+        if not done:
+            survived.append(steps)
+            task.cancel()
+            await asyncio.wait([task])
+    assert survived == []
+
+
+async def test_a_cancelled_race_cancels_what_it_was_racing() -> None:
+    """`asyncio.wait` leaves its tasks running when its caller is cancelled."""
+    from ahp_client.hosts.runtime import race
+
+    entered, stopped = asyncio.Event(), asyncio.Event()
+
+    async def primary() -> None:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    async with link(ShutdownSignal("s")) as waiters:
+        task = asyncio.create_task(race(primary(), waiters))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.wait_for(stopped.wait(), 1)
+        # The signals belong to `link`, and outlive any one race.
+        assert all(not waiter.done() for waiter in waiters)
+
+
+async def test_a_cancelled_connect_is_cancelled_wherever_it_had_got_to() -> None:
+    """One `cancel()` at every step of `connect()`. Two steps just before it
+    returned used to lose it, so a caller cancelled there ran on regardless."""
+    from ahp_client.api import connect
+
+    async def opened_before_cancel(steps: int) -> bool:
+        host = echo_host()
+        await host.start()
+        opened: list[Any] = []
+
+        async def call() -> None:
+            opened.append(await connect(transport=host.transport()))
+            await asyncio.Event().wait()
+
+        task = asyncio.create_task(call())
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        already = bool(opened)
+        task.cancel()
+        done, _ = await asyncio.wait([task], timeout=1)
+        if not done:
+            task.cancel()
+            await asyncio.wait([task])
+        for client in opened:
+            await client.aclose()
+        await host.stop()
+        assert done, f"a cancel {steps} steps into connect() was lost"
+        assert task.cancelled()
+        return already
+
+    steps = 0
+    # Until connecting wins: every step of it has then been tried.
+    while not await opened_before_cancel(steps):
+        steps += 1
+        assert steps < 500, "connect() never finished"
+    assert steps > 5
+
+
+async def test_cancelling_the_supervisor_while_it_backs_off_stops_it() -> None:
+    """As for `_drain` above: the wait between attempts took a cancellation of
+    the supervisor for one of its own signals, and dialled again."""
+    factory = _Factory()
+    factory.fail_first = 99
+    runtime = HostRuntime(
+        HostConfig(
+            factory,
+            label="h",
+            reconnect_policy=ReconnectPolicy(backoff=Backoff("constant", initial=30.0)),
+        )
+    )
+    await runtime.start(wait=False)
+    async with asyncio.timeout(2):
+        while factory.attempts < 1 or runtime.state.status != "reconnecting":
+            await asyncio.sleep(0)
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    task = runtime._supervisor
+    assert task is not None
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=1)
+    attempts = factory.attempts
+    await runtime.shutdown()
+    assert done, f"the supervisor carried on, to attempt {attempts}"
+    assert task.cancelled()
+
+
 # ── subscriptions ────────────────────────────────────────────────────────────
 
 

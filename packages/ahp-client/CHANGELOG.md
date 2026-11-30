@@ -6,6 +6,16 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Fixed — a cancellation is no longer lost while connecting
+
+- Cancelling a task just before its `connect()` returned could be swallowed, and the task then
+  ran on as if it had not been cancelled. An `ahp-host-flow` worker skipped while its
+  `per_call` host was starting could hang its run this way. The client's signal clean-up
+  suppressed its caller's `CancelledError` along with its own waiters'.
+- A cancelled connection attempt also cancels the step it was waiting on, which used to be left
+  running, and cancelling the supervisor between attempts stops it instead of dialling again.
+  A real cancellation is never reported as a failed or aborted connection.
+
 ### Security — a listing no longer tells what a link outside the roots points at
 
 - `FileResourceServer` gave a listed link its target's `type` wherever the target was. It now
