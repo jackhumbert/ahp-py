@@ -144,7 +144,7 @@ def assert_valid_action(action: Any) -> None:
 def assert_valid_state(channel_kind: str, state: Any) -> None:
     """Fail unless a channel's published state matches its declared shape.
 
-    The keys are the ten ``REDUCERS`` names -- all ten,
+    The keys are the eleven ``REDUCERS`` names -- all eleven,
     because a gate that ``KeyError``s on ``resourceWatch`` (which the schema
     does define, as ``ResourceWatchState``) crashes the caller instead of
     reporting shape problems.
@@ -160,6 +160,7 @@ def assert_valid_state(channel_kind: str, state: Any) -> None:
         "automation": "AutomationState",
         "automationRun": "AutomationRunState",
         "canvas": "CanvasState",
+        "search": "SearchState",
     }[channel_kind]
     problems = validate_against("state", definition, state)
     assert not problems, f"{channel_kind} state does not match {definition}:\n  " + "\n  ".join(

@@ -13,7 +13,9 @@ protocol's own root reducer) and derives the surface's from them:
   are the ones every such node shares (:func:`common_agent_capabilities`):
   the surface cannot know which machine a session will land on when it
   decides whether to offer "new chat" or "fork", so it is told only what
-  holds on all of them.
+  holds on all of them. `modelSourceRegistration` is never among them: a
+  registration goes to the root channel, which names no node, and the gateway
+  refuses it.
 * `activeSessions` - the sum.
 * `terminals` - the concatenation.
 * `config` - never advertised at the root. It is a per-host settings schema,
@@ -30,6 +32,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 __all__ = ["common_agent_capabilities", "merge_root", "node_details", "root_actions"]
+
+#: The `AgentCapabilities` field (1.2.0, unreleased) the gateway cannot honour.
+_UNSUPPORTED: Final = "modelSourceRegistration"
 
 #: Per `AgentCapabilities` field: its options that allow, and that restrict.
 _OPTIONS: Final[Mapping[str, tuple[frozenset[str], frozenset[str]]]] = {
@@ -78,6 +83,11 @@ def merge_root(states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             if existing is None:
                 # A copy: the node's own state must not change under it.
                 merged_agent = dict(agent)
+                offered = agent.get("capabilities")
+                if isinstance(offered, Mapping) and _UNSUPPORTED in offered:
+                    merged_agent["capabilities"] = {
+                        key: value for key, value in offered.items() if key != _UNSUPPORTED
+                    }
                 by_provider[provider] = merged_agent
                 agents.append(merged_agent)
                 continue

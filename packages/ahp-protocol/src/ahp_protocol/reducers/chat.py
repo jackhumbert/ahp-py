@@ -730,6 +730,8 @@ def chat_reducer(state: Any, action: Mapping[str, Any]) -> Any:
         turn = history[-1] if history else None
         if (
             not truthy(turn)
+            # A deferred turn (1.2.0) has no response to resume until materialized.
+            or truthy(get(turn, "isDeferred"))
             or not strict_equal(get(turn, "id"), get(action, "turnId"))
             or get(turn, "state") != _TURN_ERROR
             or not _has_resumable_error(turn)
@@ -1250,6 +1252,29 @@ def chat_reducer(state: Any, action: Mapping[str, Any]) -> Any:
             "turns": [*older, *existing_turns],
             "turnsNextCursor": action.get("turnsNextCursor"),
         }
+
+    if action_type == "chat/turnsMaterialized":
+        incoming = action.get("turns")
+        # `action.turns.map(turn => [turn.id, turn])` throws on a missing list
+        # or a null entry; we decline the whole action instead (invariant 3).
+        if not isinstance(incoming, list | tuple) or any(t is None for t in incoming):
+            return state
+        # A `Map`, so the last entry with an id wins.
+        materialized = {key_of(get(t, "id")): t for t in incoming}
+        changed = False
+        turns = []
+        for turn in _seq(state.get("turns")):
+            replacement = (
+                materialized.get(key_of(get(turn, "id")), UNDEFINED)
+                if truthy(get(turn, "isDeferred"))
+                else UNDEFINED
+            )
+            if truthy(replacement):
+                changed = True
+                turns.append(replacement)
+            else:
+                turns.append(turn)
+        return {**state, "turns": turns} if changed else state
 
     # ── Session input requests ───────────────────────────────────────────────
 

@@ -1,7 +1,9 @@
 """Root channel reducer.
 
-Ported from ``types/channels-root/reducer.ts``. Four actions, full-replacement
-semantics, and a hard no-op on ``root/configChanged`` when no config exists.
+Ported from ``types/channels-root/reducer.ts``. The agent, session and
+terminal actions replace whole values; the model-source ones (1.2.0,
+unreleased) upsert and remove by ``id``. There is a hard no-op on
+``root/configChanged`` when no config exists.
 
 The action is read with :func:`ahp_protocol.reducers.js.get` / ``.get``,
 never indexed: a missing property is ``undefined`` upstream, not a throw --
@@ -16,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ahp_protocol.reducers.js import assign, get
+from ahp_protocol.reducers.js import UNDEFINED, assign, get, index_of, truthy
 from ahp_protocol.types.wire import coalesce
 
 __all__ = ["root_reducer"]
@@ -61,6 +63,35 @@ def root_reducer(state: Any, action: Mapping[str, Any]) -> Any:
             {**patch} if action.get("replace") else {**coalesce(config.get("values"), {}), **patch}
         )
         return {**state, "config": {**config, "values": values}}
+
+    if action_type == "root/modelSourceRegisterRequested":
+        # A request to the host, which answers with `root/modelSourceSet`.
+        return state
+
+    if action_type == "root/modelSourceSet":
+        source = get(action, "modelSource")
+        if source is UNDEFINED or source is None:
+            # `action.modelSource.id` throws upstream; we decline (invariant 3).
+            return state
+        sources = coalesce(state.get("modelSources"), [])
+        if not isinstance(sources, list | tuple):
+            return state
+        updated = list(sources)
+        index = index_of(sources, "id", get(source, "id"))
+        if index < 0:
+            updated.append(source)
+        else:
+            updated[index] = source
+        return {**state, "modelSources": updated}
+
+    if action_type == "root/modelSourceRemoved":
+        sources = get(state, "modelSources")
+        if not truthy(sources):
+            return state
+        index = index_of(sources, "id", get(action, "modelSourceId"))
+        if index < 0:
+            return state
+        return {**state, "modelSources": [*sources[:index], *sources[index + 1 :]]}
 
     # Unknown action: return the state unchanged. Never raise -- a client or host
     # speaking an older version must degrade gracefully (softAssertNever).

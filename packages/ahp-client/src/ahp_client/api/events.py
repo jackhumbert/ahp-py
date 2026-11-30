@@ -715,6 +715,8 @@ _NOT_MODELLED: frozenset[str] = frozenset(
         # spinner and `turnsLoaded` answers a `fetchTurns` for history.
         "chat/activityChanged",
         "chat/turnsLoaded",
+        # 1.2.0: the same, for `fetchDeferredTurns`.
+        "chat/turnsMaterialized",
         # A turn blocked on an OAuth flow the client cannot complete through
         # this surface. Modelling it without a way to answer it would offer a
         # handle that does nothing.

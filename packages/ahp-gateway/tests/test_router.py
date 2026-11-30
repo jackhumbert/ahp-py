@@ -230,6 +230,21 @@ def protecting(resource: str) -> dict[str, Any]:
     return {"agents": [{"provider": "copilot", "protectedResources": [{"resource": resource}]}]}
 
 
+async def test_a_search_never_reaches_even_a_lone_node() -> None:
+    """Its query names sessions and chats no access check has seen."""
+    conn = connection()
+    only = AnsweringLink("mac")
+    attach(conn, only, set())
+    params = {
+        "channel": "ahp-search:/s1",
+        "query": {"text": "a", "targets": [{"kind": "chatMessages", "chats": ["ahp-chat:/c"]}]},
+    }
+    with pytest.raises(AhpError) as refused:
+        await conn._dispatch("createSearch", params, [])
+    assert refused.value.code == -32009
+    assert only.asked == []
+
+
 async def test_a_token_goes_only_to_the_nodes_whose_agents_ask_for_it() -> None:
     conn = connection()
     wants, other = AnsweringLink("vscode", accepts="https://api.github.com"), AnsweringLink("mac")

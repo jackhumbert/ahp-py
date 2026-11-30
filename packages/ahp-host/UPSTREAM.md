@@ -21,11 +21,11 @@ be able to arrive as a patch upgrade.
 | Field | Value |
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
-| Spec ref | `main`, ten commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
-| Spec commit | `e36b0a20747430694b761e7ea83463dcfa327157` |
+| Spec ref | `main`, 18 first-parent commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
+| Spec commit | `5c4fd945574cb980b34579400ad94d2edfacf9d7` |
 | Working revision read during research | `bd27d354b39c1b2090fbcc6db392d406b743280c` (2026-07-31) |
 | **Protocol version negotiated on the wire** | **`1.1.0`** (we offer `1.1.0, 1.0.0, 0.9.0`); a `1.2.0` offer is accepted under `^1.0.0` |
-| Conformance corpus | with the dependency, vendored there from `main` @ `e36b0a20` → `types/test-cases/` |
+| Conformance corpus | with the dependency, vendored there from `main` @ `5c4fd945` → `types/test-cases/` |
 | Reference client for interop tests | `@microsoft/agent-host-protocol@1.0.0` (npm, published 2026-10-02) |
 
 ### The interop client trails the wire version again
@@ -112,6 +112,10 @@ Past the tag, `main` (declaring `1.2.0`) changes these for the host:
 | `session/customizationToggled` reaches an MCP server's skills | Reduced by the pinned reducer; nothing host-side |
 | `resourceRead` `position` / `length`, result `size` | Honoured on files and on content the host holds, with `size`; a range never splits a UTF-8 sequence. The read budget bounds the slice when the provider reads ranges (`RangedResourceProvider`, which the shipped jail is), and the whole file otherwise |
 | `InitializeResult.environment.pathStyle` | Not sent; it is optional |
+| Deferred turns (`fetchDeferredTurns`, `chat/turnsMaterialized`) | Never deferred, which the spec allows: every turn is sent in full. The command checks its range, then answers `{}` with nothing to materialize |
+| Search channel (`createSearch`, `search/*`) | Declined: `search` is never advertised, the command is answered `PermissionDenied`, and `search/queryChanged` is rejected |
+| Model source registry | Declined: no agent advertises `modelSourceRegistration`, so `root/modelSourceRegisterRequested` and `root/modelSourceRemoved` are rejected, and a `modelSource` authenticate target is `InvalidParams` |
+| `AuthenticateParams.idToken` | Accepted and ignored: never stored, and redacted from wire logs |
 | `AuthenticateParams.accountId` | Accepted; the host keeps one token per resource either way |
 | Messages from a non-user origin | Nothing to change: the host never restricted input to `User` |
 | Annotations resource as `ahp-annotations:/<uuid>` | Not adopted: the host keeps `<session>/annotations`, the URI VS Code reads |

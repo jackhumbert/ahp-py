@@ -22,6 +22,19 @@ def test_agents_merge_with_the_first_node_winning_a_shared_provider() -> None:
     assert merged["activeSessions"] == 3
 
 
+def test_model_source_registration_is_never_advertised() -> None:
+    """The gateway refuses a registration, so even a lone node's offer is hidden."""
+    capabilities: dict[str, object] = {
+        "multipleChats": {},
+        "modelSourceRegistration": {"formats": []},
+    }
+    node = {"agents": [{"provider": "echo", "capabilities": capabilities}]}
+    assert merge_root([node])["agents"][0]["capabilities"] == {"multipleChats": {}}
+    assert merge_root([node, node])["agents"][0]["capabilities"] == {"multipleChats": {}}
+    # The node's own state must not change under it.
+    assert "modelSourceRegistration" in capabilities
+
+
 def test_config_is_never_advertised() -> None:
     merged = merge_root([{"agents": [], "activeSessions": 0, "config": {"schema": {}}}])
     assert "config" not in merged

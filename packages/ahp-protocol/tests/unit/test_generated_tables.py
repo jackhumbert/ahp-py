@@ -25,17 +25,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_action_tables_cover_every_action() -> None:
     """A missing entry would silently make an action non-dispatchable or unversioned."""
-    assert len(ACTION_TYPES) == 108
+    assert len(ACTION_TYPES) == 115
     assert set(IS_CLIENT_DISPATCHABLE) == set(ACTION_TYPES)
     assert set(ACTION_INTRODUCED_IN) == set(ACTION_TYPES)
 
 
 def test_client_dispatchable_count() -> None:
-    """48 of 108. Upstream has more `@clientDispatchable` JSDoc annotations, but
+    """51 of 115. Upstream has more `@clientDispatchable` JSDoc annotations, but
     its own generator only counts declarations carrying `type: ActionType.X`, so
     the generated map -- which `isClientDispatchable` reads -- is authoritative.
-    1.1.0 added one: `chat/configChanged`."""
-    assert sum(IS_CLIENT_DISPATCHABLE.values()) == 48
+    1.1.0 added one: `chat/configChanged`. 1.2.0 (unreleased) adds three, and a host
+    without those features must refuse them itself: this table lets them in."""
+    assert sum(IS_CLIENT_DISPATCHABLE.values()) == 51
+    for action in (
+        "root/modelSourceRegisterRequested",
+        "root/modelSourceRemoved",
+        "search/queryChanged",
+    ):
+        assert IS_CLIENT_DISPATCHABLE[action] is True
     assert IS_CLIENT_DISPATCHABLE["chat/configChanged"] is True
 
 
@@ -100,7 +107,8 @@ def test_error_codes_match_the_spec() -> None:
     assert -32006 not in AHP_ERROR_CODES.values()
     # 1.1.0: the TCP channel's one failure of its own.
     assert AHP_ERROR_CODES["TcpConnectionOpenFailed"] == -32012
-    assert len(AHP_ERROR_CODES) == 11
+    assert AHP_ERROR_CODES["ModelSourceUnavailable"] == -32013
+    assert len(AHP_ERROR_CODES) == 12
 
 
 def test_upstream_version_constants() -> None:
@@ -155,10 +163,10 @@ def test_root_session_chat_action_counts() -> None:
     counts: dict[str, int] = {}
     for action in ACTION_TYPES:
         counts[action.split("/")[0]] = counts.get(action.split("/")[0], 0) + 1
-    assert counts["root"] == 4
+    assert counts["root"] == 7
     assert counts["session"] == 30
-    assert counts["chat"] == 39
-    assert counts["root"] + counts["session"] + counts["chat"] == 73
+    assert counts["chat"] == 40
+    assert counts["root"] + counts["session"] + counts["chat"] == 77
 
 
 def test_state_action_schema_has_no_empty_ref() -> None:

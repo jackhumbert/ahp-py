@@ -11,7 +11,7 @@ matrix is self-updating and also self-congratulatory — a wrapper that exists b
 has never been exercised shows green. Treat the ticks as *implemented*, and the
 interop suite as the evidence.
 
-## Client → server requests (32)
+## Client → server requests (34)
 
 | Method | TS client wrapper | Here | Channel |
 |---|---|---|---|
@@ -25,9 +25,11 @@ interop suite as the evidence.
 | `createTcpConnection` | — | ✅ | caller |
 | `moveChat` | — | ✅ | caller |
 | `disposeChat` | — | ✅ | caller |
+| `fetchDeferredTurns` | — | ✅ | caller |
 | `createTerminal` | — | ✅ | caller |
 | `disposeTerminal` | — | ✅ | caller |
 | `createResourceWatch` | ✅ | ✅ | root |
+| `createSearch` | — | ✅ | caller |
 | `listSessions` | — | ✅ | root |
 | `resourceRead` | ✅ | ✅ | root |
 | `resourceWrite` | ✅ | ✅ | root |
@@ -113,9 +115,9 @@ server stays absent.
 | `resourceRequest` | — | ✅ |
 | `createResourceWatch` | — | — |
 
-## Channels (10)
+## Channels (11)
 
-Reducers come from `ahp-protocol`, so all nine are available to the
+Reducers come from `ahp-protocol`, so all of them are available to the
 mirror, which binds any of them by name at registration. The TypeScript
 `AhpStateMirror` wires four and silently ignores every `ahp-chat:` snapshot.
 
@@ -129,10 +131,11 @@ mirror, which binds any of them by name at registration. The TypeScript
 | `chat` | ✅ | ✅ |
 | `resourceWatch` | ✅ | ✅ |
 | `root` | ✅ | ✅ |
+| `search` | ✅ | ✅ |
 | `session` | ✅ | ✅ |
 | `terminal` | ✅ | ✅ |
 
-## Client-dispatchable actions (48 of 108)
+## Client-dispatchable actions (51 of 115)
 
 Enumerated from the generated `IS_CLIENT_DISPATCHABLE` table.
 
@@ -166,6 +169,9 @@ Enumerated from the generated `IS_CLIENT_DISPATCHABLE` table.
 - `chat/workingDirectoryRemoved`
 - `chat/workingDirectorySet`
 - `root/configChanged`
+- `root/modelSourceRegisterRequested`
+- `root/modelSourceRemoved`
+- `search/queryChanged`
 - `session/activeClientRemoved`
 - `session/activeClientSet`
 - `session/configChanged`

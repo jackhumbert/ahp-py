@@ -41,16 +41,16 @@ def test_readme_examples_execute(index: int) -> None:
 
 
 def test_readme_names_every_reducer_it_claims() -> None:
-    """'all ten' has to keep meaning ten."""
-    assert len(REDUCERS) == 10
-    assert "all ten reducers" in README
+    """'all eleven' has to keep meaning eleven."""
+    assert len(REDUCERS) == 11
+    assert "all eleven reducers" in README
 
 
 def test_readme_fixture_counts_match_the_vendored_corpus() -> None:
     reducers = sum(1 for _ in reducer_fixtures())
     round_trips = sum(1 for _ in round_trip_fixtures())
-    assert reducers == 351
-    assert round_trips == 119
+    assert reducers == 368
+    assert round_trips == 139
     assert f"**{reducers}**" in README
     assert f"**{round_trips}**" in README
 

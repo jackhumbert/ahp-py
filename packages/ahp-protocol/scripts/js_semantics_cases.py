@@ -1261,6 +1261,127 @@ case(
     ],
 )
 
+# ── deferred turns, model sources and search (1.2.0, unreleased) ────────────
+
+
+def _turn(turn_id: Any, **extra: Any) -> dict[str, Any]:
+    return {"id": turn_id, "message": {"text": "hi"}, "state": "complete", **extra}
+
+
+def _materialize(*turns: Any) -> list[dict[str, Any]]:
+    return [{"type": "chat/turnsMaterialized", "turns": list(turns)}]
+
+
+_FULL: dict[str, Any] = {"responseParts": []}
+
+# Deliberately ill-typed wire values, so the loop variables take anything.
+_sources: Any
+_source: Any
+_state: Any
+_action: Any
+
+for _name, _existing, _incoming in (
+    ("last-duplicate-wins", _turn("a", isDeferred=True), [_turn("a", n=1), _turn("a", n=2)]),
+    ("truthy-marker-is-deferred", _turn("a", isDeferred={}), [_turn("a", **_FULL)]),
+    ("null-marker-is-full", _turn("a", isDeferred=None), [_turn("a", **_FULL)]),
+    ("true-id-is-not-one", _turn(True, isDeferred=True), [_turn(1, **_FULL)]),
+    ("null-id-matches-null", _turn(None, isDeferred=True), [_turn(None, **_FULL)]),
+    (
+        "absent-id-is-not-null",
+        {"isDeferred": True, "state": "complete"},
+        [_turn(None, **_FULL)],
+    ),
+    ("object-id-never-matches", _turn({}, isDeferred=True), [_turn({}, **_FULL)]),
+):
+    case(
+        f"chat/turnsMaterialized-{_name}",
+        "chat",
+        {"turns": [_existing]},
+        _materialize(*_incoming),
+    )
+
+case(
+    "chat/turnResume-deferred-with-parts-no-op",
+    "chat",
+    {
+        "turns": [
+            {
+                **_turn("a"),
+                "state": "error",
+                "isDeferred": True,
+                "responseParts": [{"kind": "error", "resumable": True}],
+            }
+        ]
+    },
+    [{"type": "chat/turnResume", "turnId": "a"}],
+)
+
+for _name, _sources, _source in (
+    ("null-registry", None, {"id": "a"}),
+    ("true-id-is-not-one", [{"id": 1}], {"id": True}),
+    ("absent-id-matches-absent", [{"displayName": "old"}], {"displayName": "new"}),
+    ("absent-id-is-not-null", [{"id": None}], {"displayName": "new"}),
+    ("keeps-explicit-null", [{"id": "a", "accountId": "x"}], {"id": "a", "accountId": None}),
+):
+    case(
+        f"root/modelSourceSet-{_name}",
+        "root",
+        {"agents": [], "modelSources": _sources},
+        [{"type": "root/modelSourceSet", "modelSource": _source}],
+    )
+
+for _name, _sources, _action in (
+    ("null-registry-kept", None, {"modelSourceId": "a"}),
+    ("last-one-leaves-empty-list", [{"id": "a"}], {"modelSourceId": "a"}),
+    ("absent-id-matches-absent", [{"id": None}, {"displayName": "x"}], {}),
+    ("true-id-is-not-one", [{"id": 1}], {"modelSourceId": True}),
+):
+    case(
+        f"root/modelSourceRemoved-{_name}",
+        "root",
+        {"agents": [], "modelSources": _sources},
+        [{"type": "root/modelSourceRemoved", **_action}],
+    )
+
+_SEARCH = {
+    "query": {"text": "a", "targets": []},
+    "results": [{"kind": "session"}],
+    "lifecycle": {"status": "pending"},
+}
+
+for _name, _state, _action in (
+    ("queryChanged-absent-query", _SEARCH, {"type": "search/queryChanged"}),
+    ("queryChanged-null-query", _SEARCH, {"type": "search/queryChanged", "query": None}),
+    (
+        "resultsChanged-truthy-replace",
+        _SEARCH,
+        {"type": "search/resultsChanged", "replace": [], "results": []},
+    ),
+    (
+        "resultsChanged-null-replace-appends",
+        _SEARCH,
+        {"type": "search/resultsChanged", "replace": None, "results": [{"kind": "x"}]},
+    ),
+    (
+        "resultsChanged-replace-absent-results",
+        _SEARCH,
+        {"type": "search/resultsChanged", "replace": True},
+    ),
+    (
+        "resultsChanged-append-keeps-pending",
+        _SEARCH,
+        {"type": "search/resultsChanged", "results": []},
+    ),
+    (
+        "resultsChanged-replace-keeps-unknown-lifecycle",
+        {**_SEARCH, "lifecycle": {"status": "future", "x": None}},
+        {"type": "search/resultsChanged", "replace": True, "results": []},
+    ),
+    ("lifecycleChanged-absent", _SEARCH, {"type": "search/lifecycleChanged"}),
+    ("lifecycleChanged-null", _SEARCH, {"type": "search/lifecycleChanged", "lifecycle": None}),
+):
+    case(f"search/{_name}", "search", _state, [_action])
+
 if __name__ == "__main__":
     for entry in CASES:
         sys.stdout.write(json.dumps(entry) + "\n")

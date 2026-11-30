@@ -151,7 +151,14 @@ _CONTENT_READS: Final = frozenset({"resourceRead", "resourceResolve"})
 _NOT_FOUND: Final = -32008
 #: Commands that only read the channels they name; the rest drive them.
 _READS: Final = frozenset(
-    {"fetchTurns", "fetchAutomationRuns", "resourceList", "resourceRead", "resourceResolve"}
+    {
+        "fetchTurns",
+        "fetchDeferredTurns",
+        "fetchAutomationRuns",
+        "resourceList",
+        "resourceRead",
+        "resourceResolve",
+    }
 )
 
 
@@ -447,6 +454,11 @@ class _SurfaceConnection:
             return await self._reconnect(params, after)
         if not self.initialized:
             raise invalid_params("initialize must be the first request")
+        if method == "createSearch":
+            # 1.2.0 (unreleased): never advertised here. Routed like any other
+            # command it would reach a lone node, whose search covers sessions
+            # and chats `_check_run_access` was never asked about.
+            raise AhpError(_REFUSED, "this gateway does not serve searches")
         params = self._from_client(method, params)
         orchestrator = self.gateway.orchestrator
         if (
@@ -1534,7 +1546,13 @@ class _SurfaceConnection:
                 params = {**params, "channel": channel}
             if channel == ROOT_URI:
                 # The merged root has no config to change (see core.root), and
-                # no single node owns the others.
+                # no single node owns the others. A model source action is
+                # refused out loud: the spec requires a registration to be
+                # rejected where `modelSourceRegistration` is not advertised.
+                action = params.get("action")
+                kind = action.get("type") if isinstance(action, Mapping) else None
+                if isinstance(kind, str) and kind.startswith("root/modelSource"):
+                    self._reject(params, "this gateway does not support model source registration")
                 return
             try:
                 self._check_run_access(channel, write=True)

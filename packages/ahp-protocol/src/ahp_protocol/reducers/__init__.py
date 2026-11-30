@@ -29,6 +29,7 @@ from ahp_protocol.reducers.changeset import changeset_reducer
 from ahp_protocol.reducers.chat import chat_reducer
 from ahp_protocol.reducers.resource_watch import resource_watch_reducer
 from ahp_protocol.reducers.root import root_reducer
+from ahp_protocol.reducers.search import search_reducer
 from ahp_protocol.reducers.session import session_reducer
 from ahp_protocol.reducers.terminal import terminal_reducer
 
@@ -43,6 +44,7 @@ __all__ = [
     "chat_reducer",
     "resource_watch_reducer",
     "root_reducer",
+    "search_reducer",
     "session_reducer",
     "terminal_reducer",
 ]
@@ -50,7 +52,7 @@ __all__ = [
 Reducer = Callable[[Any, Mapping[str, Any]], Any]
 
 #: Keyed by the fixture corpus's `reducer` field so the harness can dispatch.
-#: All ten, so the whole 351-fixture corpus runs -- ADR 0004 makes the port
+#: All eleven, so the whole 368-fixture corpus runs -- ADR 0004 makes the port
 #: all-or-nothing per channel, and registering a channel whose reducer does not
 #: exist would leave its client-dispatchable actions unreduced.
 REDUCERS: Final[dict[str, Reducer]] = {
@@ -64,4 +66,5 @@ REDUCERS: Final[dict[str, Reducer]] = {
     "automation": automation_reducer,
     "automationRun": automation_run_reducer,
     "canvas": canvas_reducer,
+    "search": search_reducer,
 }

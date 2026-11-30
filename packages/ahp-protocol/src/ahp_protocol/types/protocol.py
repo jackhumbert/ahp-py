@@ -429,6 +429,8 @@ _INITIALIZE_RESULT = ObjectSpec(
         Field("multipleChatProviders", False, is_object),
         # 1.1.0: the connection's default host environment, `pathStyle` today.
         Field("environment", False, ref("HostEnvironment")),
+        # 1.2.0 (unreleased), experimental: present when `createSearch` works.
+        Field("search", False, is_object),
     ),
 )
 
@@ -480,6 +482,11 @@ _AUTHENTICATE_TARGET = UnionSpec(
             "AuthenticateTarget.mcpServer",
             (Field("session", True, is_string), Field("customizationId", True, is_string)),
         ),
+        # 1.2.0, unreleased.
+        "modelSource": ObjectSpec(
+            "AuthenticateTarget.modelSource",
+            (Field("modelSourceId", True, is_string),),
+        ),
     },
 )
 
@@ -494,6 +501,9 @@ _AUTHENTICATE_PARAMS = ObjectSpec(
         Field("target", False, ref("AuthenticateTarget")),
         # 1.1.0: an opaque, client-local account-selection hint (`@minLength 1`).
         Field("accountId", False, _is_non_empty_string),
+        # 1.2.0, unreleased: an OIDC ID token, as much a credential as `token`
+        # (`@minLength 1`).
+        Field("idToken", False, _is_non_empty_string),
     ),
 )
 
@@ -861,6 +871,43 @@ _CHANNEL_CREDIT_PARAMS = ObjectSpec(
 
 #: 1.1.0 adds an optional byte range. A receiver that does not honor it
 #: ignores `position` and `length` and returns the whole resource.
+_INITIALIZE_PARAMS = ObjectSpec(
+    "InitializeParams",
+    (
+        Field("channel", True, is_string),
+        Field("protocolVersions", True, array_of(is_string)),
+        Field("clientId", True, is_string),
+        # Presence-only members (`mcpApps`, 1.2.0's `deferredTurns`): an empty
+        # object is the capability, so `{}` must survive.
+        Field("capabilities", False, is_object),
+    ),
+)
+
+#: 1.2.0, unreleased. `endTurnId` is inclusive; absent asks for `turnId` alone.
+_FETCH_DEFERRED_TURNS_PARAMS = ObjectSpec(
+    "FetchDeferredTurnsParams",
+    (
+        Field("channel", True, is_string),
+        Field("turnId", True, is_string),
+        Field("endTurnId", False, is_string),
+    ),
+)
+
+_DIRECTORY_ENTRY = ObjectSpec(
+    "DirectoryEntry",
+    (
+        Field("name", True, is_string),
+        Field("type", True, is_string),
+        # 1.2.0, unreleased.
+        Field("isSymlink", False, is_bool),
+    ),
+)
+
+_RESOURCE_LIST_RESULT = ObjectSpec(
+    "ResourceListResult",
+    (Field("entries", True, array_of(ref("DirectoryEntry"))),),
+)
+
 _RESOURCE_READ_PARAMS = ObjectSpec(
     "ResourceReadParams",
     (
@@ -934,6 +981,10 @@ SPECS: Final[dict[str, Spec]] = {
         _REASONING_RESPONSE_PART,
         _RECONNECT_PARAMS,
         _RECONNECT_RESULT,
+        _DIRECTORY_ENTRY,
+        _FETCH_DEFERRED_TURNS_PARAMS,
+        _INITIALIZE_PARAMS,
+        _RESOURCE_LIST_RESULT,
         _RESOURCE_READ_PARAMS,
         _RESOURCE_READ_RESULT,
         _SESSION_ADDED_PARAMS,

@@ -10,6 +10,14 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Changed — answers for the new upstream `main` @ `5c4fd945` features
+
+- `root/modelSourceRegisterRequested`, `root/modelSourceRemoved` and `search/queryChanged`
+  became client-dispatchable, and this host has neither feature: each is echoed with a
+  `rejectionReason` instead of being accepted and then doing nothing.
+- `fetchDeferredTurns` checks its range and answers `{}`: this host never defers a turn.
+  `createSearch` is answered `PermissionDenied`. `tests/unit/test_spec_1_2.py`.
+
 ### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
 
 - The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,

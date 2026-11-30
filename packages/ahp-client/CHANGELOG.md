@@ -6,6 +6,12 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `fetch_deferred_turns` and `create_search` (upstream `main` @ `5c4fd945`)
+
+- Wrappers for the two new commands, which makes 34. This client does not declare
+  `deferredTurns`, so a host sends it full turns. The mirror reduces `chat/turnsMaterialized`
+  and can bind `search`.
+
 ### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
 
 - The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,

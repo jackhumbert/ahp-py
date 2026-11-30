@@ -10,6 +10,7 @@ had to be driven through `client.protocol.request`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Any
 
@@ -157,6 +158,27 @@ async def test_create_tcp_connection_sends_the_destination_on_its_own_channel() 
             "host": "localhost",
             "port": 3000,
         }
+    await host.stop()
+
+
+async def test_the_1_2_commands_go_out_on_the_callers_channel() -> None:
+    """Both are caller-scoped, and an absent `endTurnId` is omitted, not `null`."""
+    host = _session_host()
+    await host.start()
+    async with connect(transport=host.transport()) as client:
+        query = {"text": "a", "targets": [{"kind": "sessions"}]}
+        # What the fake host answers is beside the point; what went out is not.
+        with contextlib.suppress(AhpClientError):
+            await client.protocol.create_search("ahp-search:/s1", query)
+        with contextlib.suppress(AhpClientError):
+            await client.protocol.fetch_deferred_turns("ahp-chat:/c1", "t1")
+        with contextlib.suppress(AhpClientError):
+            await client.protocol.fetch_deferred_turns("ahp-chat:/c1", "t1", end_turn_id="t2")
+        assert _sent(host, "createSearch") == [{"channel": "ahp-search:/s1", "query": query}]
+        assert _sent(host, "fetchDeferredTurns") == [
+            {"channel": "ahp-chat:/c1", "turnId": "t1"},
+            {"channel": "ahp-chat:/c1", "turnId": "t1", "endTurnId": "t2"},
+        ]
     await host.stop()
 
 

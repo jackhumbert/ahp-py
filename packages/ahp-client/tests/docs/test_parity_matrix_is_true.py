@@ -51,11 +51,12 @@ def test_every_upstream_command_has_a_wrapper() -> None:
     )
 
 
-def test_there_are_thirty_two_of_them() -> None:
+def test_there_are_thirty_four_of_them() -> None:
     """Pinned because every prose description of this protocol gets it wrong.
     1.1.0 added `createTcpConnection`, and six notifications that exist only on
-    a windowed subscription -- five of them in the client's direction too."""
-    assert len(COMMANDS) == 32
+    a windowed subscription -- five of them in the client's direction too. 1.2.0
+    (unreleased) adds `fetchDeferredTurns` and `createSearch`."""
+    assert len(COMMANDS) == 34
     assert len(_map_entries("ClientNotificationMap")) == 7
     assert len(_map_entries("ServerCommandMap")) == 10
     assert len(_map_entries("ServerNotificationMap")) == 15
@@ -153,13 +154,13 @@ def test_the_windowed_methods_are_upstreams() -> None:
     assert client - WINDOWED_METHODS == {"unsubscribe", "dispatchAction"}
 
 
-def test_all_ten_reducers_are_available() -> None:
-    assert len(REDUCERS) == 10
+def test_all_eleven_reducers_are_available() -> None:
+    assert len(REDUCERS) == 11
 
 
 def test_the_mirror_can_bind_every_reducer() -> None:
     """The matrix's "Mirrored here" column derives from `REDUCER_NAMES`, the set
-    `StateMirror.bind` accepts. It must be all ten: the TS mirror wires four,
+    `StateMirror.bind` accepts. It must be all eleven: the TS mirror wires four,
     and matching that would inherit its `ahp-chat:`-snapshots-ignored gap."""
     assert frozenset(REDUCERS) == REDUCER_NAMES
 
@@ -195,8 +196,8 @@ def test_the_reverse_here_column_matches_the_servers_dispatch_tables() -> None:
 
 def test_dispatchable_action_count_is_pinned() -> None:
     dispatchable = [a for a in ACTION_TYPES if IS_CLIENT_DISPATCHABLE.get(a)]
-    assert len(ACTION_TYPES) == 108
-    assert len(dispatchable) == 48
+    assert len(ACTION_TYPES) == 115
+    assert len(dispatchable) == 51
 
 
 def test_the_generated_matrix_is_not_stale() -> None:

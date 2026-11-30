@@ -11,7 +11,7 @@ UPSTREAM_REPO="https://github.com/microsoft/agent-host-protocol.git"
 # commit below; a branch moves, so the commit must merely be on it. Either way
 # the archive is taken from the COMMIT, never the ref.
 SPEC_REF="main"
-SPEC_COMMIT="e36b0a20747430694b761e7ea83463dcfa327157"
+SPEC_COMMIT="5c4fd945574cb980b34579400ad94d2edfacf9d7"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKOUT="$ROOT/.research/agent-host-protocol"
@@ -58,6 +58,7 @@ git -C "$CHECKOUT" archive "$SPEC_COMMIT" \
   types/channels-resource-watch/commands.ts \
   types/channels-automation/commands.ts \
   types/channels-tcp/commands.ts \
+  types/channels-search/commands.ts \
   types/channels-session/state.ts \
   schema \
   | tar -x -C "$DEST"
@@ -78,7 +79,7 @@ mv "$DEST/types/common/messages.ts"        "$DEST/ts/messages.ts"
 # ten that are not include `completions` -- forcing that one to root silently
 # breaks every @-mention picker.
 mv "$DEST/types/common/commands.ts"        "$DEST/ts/commands.ts"
-for ch in root session chat terminal changeset resource-watch automation tcp; do
+for ch in root session chat terminal changeset resource-watch automation tcp search; do
   mv "$DEST/types/channels-$ch/commands.ts" "$DEST/ts/commands-$ch.ts"
 done
 mv "$DEST/types/channels-session/state.ts"  "$DEST/ts/session-state.ts"

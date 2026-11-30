@@ -13,6 +13,9 @@ import type {
   RootActiveSessionsChangedAction,
   RootTerminalsChangedAction,
   RootConfigChangedAction,
+  RootModelSourceRegisterRequestedAction,
+  RootModelSourceSetAction,
+  RootModelSourceRemovedAction,
 } from '../channels-root/actions.js';
 
 import type {
@@ -88,6 +91,7 @@ import type {
   ChatInputCompletedAction,
   ChatTruncatedAction,
   ChatTurnsLoadedAction,
+  ChatTurnsMaterializedAction,
 } from '../channels-chat/actions.js';
 
 import type {
@@ -130,6 +134,11 @@ import type {
 import type {
   ResourceWatchChangedAction,
 } from '../channels-resource-watch/actions.js';
+import type {
+  SearchQueryChangedAction,
+  SearchResultsChangedAction,
+  SearchLifecycleChangedAction,
+} from '../channels-search/actions.js';
 import type {
   AutomationCreateRequestedAction,
   AutomationRemovedAction,
@@ -219,6 +228,7 @@ export const enum ActionType {
   SessionMcpServerBackgroundRequested = 'session/mcpServerBackgroundRequested',
   ChatTruncated = 'chat/truncated',
   ChatTurnsLoaded = 'chat/turnsLoaded',
+  ChatTurnsMaterialized = 'chat/turnsMaterialized',
   SessionIsReadChanged = 'session/isReadChanged',
   SessionIsArchivedChanged = 'session/isArchivedChanged',
   SessionActivityChanged = 'session/activityChanged',
@@ -240,6 +250,9 @@ export const enum ActionType {
   AnnotationsEntryRemoved = 'annotations/entryRemoved',
   RootTerminalsChanged = 'root/terminalsChanged',
   RootConfigChanged = 'root/configChanged',
+  RootModelSourceRegisterRequested = 'root/modelSourceRegisterRequested',
+  RootModelSourceSet = 'root/modelSourceSet',
+  RootModelSourceRemoved = 'root/modelSourceRemoved',
   TerminalData = 'terminal/data',
   TerminalInput = 'terminal/input',
   TerminalResized = 'terminal/resized',
@@ -252,6 +265,9 @@ export const enum ActionType {
   TerminalCommandExecuted = 'terminal/commandExecuted',
   TerminalCommandFinished = 'terminal/commandFinished',
   ResourceWatchChanged = 'resourceWatch/changed',
+  SearchQueryChanged = 'search/queryChanged',
+  SearchResultsChanged = 'search/resultsChanged',
+  SearchLifecycleChanged = 'search/lifecycleChanged',
   AutomationCreateRequested = 'automation/createRequested',
   AutomationUpdateRequested = 'automation/updateRequested',
   AutomationSet = 'automation/set',
@@ -301,6 +317,9 @@ export type StateAction =
   | RootActiveSessionsChangedAction
   | RootTerminalsChangedAction
   | RootConfigChangedAction
+  | RootModelSourceRegisterRequestedAction
+  | RootModelSourceSetAction
+  | RootModelSourceRemovedAction
   | SessionReadyAction
   | SessionCreationFailedAction
   | SessionChatAddedAction
@@ -371,6 +390,7 @@ export type StateAction =
   | ChatInputCompletedAction
   | ChatTruncatedAction
   | ChatTurnsLoadedAction
+  | ChatTurnsMaterializedAction
   | ChangesetStatusChangedAction
   | ChangesetFileSetAction
   | ChangesetFileRemovedAction
@@ -396,6 +416,9 @@ export type StateAction =
   | TerminalCommandExecutedAction
   | TerminalCommandFinishedAction
   | ResourceWatchChangedAction
+  | SearchQueryChangedAction
+  | SearchResultsChangedAction
+  | SearchLifecycleChangedAction
   | AutomationCreateRequestedAction
   | AutomationUpdateRequestedAction
   | AutomationSetAction

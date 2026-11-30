@@ -7316,6 +7316,919 @@
      }
     ]
    }
+  },
+  {
+   "name": "chat/turnsMaterialized-last-duplicate-wins",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": "a",
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "n": 1
+      },
+      {
+       "id": "a",
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "n": 2
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "n": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-truthy-marker-is-deferred",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": {}
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": "a",
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "responseParts": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-null-marker-is-full",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": null
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": "a",
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-true-id-is-not-one",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": true,
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": 1,
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": true,
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-null-id-matches-null",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": null,
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": null,
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": null,
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "responseParts": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-absent-id-is-not-null",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "isDeferred": true,
+      "state": "complete"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": null,
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "isDeferred": true,
+      "state": "complete"
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnsMaterialized-object-id-never-matches",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": {},
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnsMaterialized",
+     "turns": [
+      {
+       "id": {},
+       "message": {
+        "text": "hi"
+       },
+       "state": "complete",
+       "responseParts": []
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": {},
+      "message": {
+       "text": "hi"
+      },
+      "state": "complete",
+      "isDeferred": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/turnResume-deferred-with-parts-no-op",
+   "reducer": "chat",
+   "initial": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "error",
+      "isDeferred": true,
+      "responseParts": [
+       {
+        "kind": "error",
+        "resumable": true
+       }
+      ]
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/turnResume",
+     "turnId": "a"
+    }
+   ],
+   "expected": {
+    "turns": [
+     {
+      "id": "a",
+      "message": {
+       "text": "hi"
+      },
+      "state": "error",
+      "isDeferred": true,
+      "responseParts": [
+       {
+        "kind": "error",
+        "resumable": true
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceSet-null-registry",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": null
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceSet",
+     "modelSource": {
+      "id": "a"
+     }
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": "a"
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceSet-true-id-is-not-one",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": 1
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceSet",
+     "modelSource": {
+      "id": true
+     }
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": 1
+     },
+     {
+      "id": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceSet-absent-id-matches-absent",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "displayName": "old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceSet",
+     "modelSource": {
+      "displayName": "new"
+     }
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "displayName": "new"
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceSet-absent-id-is-not-null",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": null
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceSet",
+     "modelSource": {
+      "displayName": "new"
+     }
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": null
+     },
+     {
+      "displayName": "new"
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceSet-keeps-explicit-null",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": "a",
+      "accountId": "x"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceSet",
+     "modelSource": {
+      "id": "a",
+      "accountId": null
+     }
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": "a",
+      "accountId": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceRemoved-null-registry-kept",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": null
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceRemoved",
+     "modelSourceId": "a"
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": null
+   }
+  },
+  {
+   "name": "root/modelSourceRemoved-last-one-leaves-empty-list",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": "a"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceRemoved",
+     "modelSourceId": "a"
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": []
+   }
+  },
+  {
+   "name": "root/modelSourceRemoved-absent-id-matches-absent",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": null
+     },
+     {
+      "displayName": "x"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceRemoved"
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "root/modelSourceRemoved-true-id-is-not-one",
+   "reducer": "root",
+   "initial": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": 1
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "root/modelSourceRemoved",
+     "modelSourceId": true
+    }
+   ],
+   "expected": {
+    "agents": [],
+    "modelSources": [
+     {
+      "id": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "search/queryChanged-absent-query",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/queryChanged"
+    }
+   ],
+   "expected": {
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   }
+  },
+  {
+   "name": "search/queryChanged-null-query",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/queryChanged",
+     "query": null
+    }
+   ],
+   "expected": {
+    "query": null,
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   }
+  },
+  {
+   "name": "search/resultsChanged-truthy-replace",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/resultsChanged",
+     "replace": [],
+     "results": []
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [],
+    "lifecycle": {
+     "status": "running"
+    }
+   }
+  },
+  {
+   "name": "search/resultsChanged-null-replace-appends",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/resultsChanged",
+     "replace": null,
+     "results": [
+      {
+       "kind": "x"
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     },
+     {
+      "kind": "x"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   }
+  },
+  {
+   "name": "search/resultsChanged-replace-absent-results",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/resultsChanged",
+     "replace": true
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "lifecycle": {
+     "status": "running"
+    }
+   }
+  },
+  {
+   "name": "search/resultsChanged-append-keeps-pending",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/resultsChanged",
+     "results": []
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   }
+  },
+  {
+   "name": "search/resultsChanged-replace-keeps-unknown-lifecycle",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "future",
+     "x": null
+    }
+   },
+   "actions": [
+    {
+     "type": "search/resultsChanged",
+     "replace": true,
+     "results": []
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [],
+    "lifecycle": {
+     "status": "future",
+     "x": null
+    }
+   }
+  },
+  {
+   "name": "search/lifecycleChanged-absent",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/lifecycleChanged"
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search/lifecycleChanged-null",
+   "reducer": "search",
+   "initial": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": {
+     "status": "pending"
+    }
+   },
+   "actions": [
+    {
+     "type": "search/lifecycleChanged",
+     "lifecycle": null
+    }
+   ],
+   "expected": {
+    "query": {
+     "text": "a",
+     "targets": []
+    },
+    "results": [
+     {
+      "kind": "session"
+     }
+    ],
+    "lifecycle": null
+   }
   }
  ]
 }

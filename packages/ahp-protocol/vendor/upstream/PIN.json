@@ -1,6 +1,6 @@
 {
   "upstream": "microsoft/agent-host-protocol",
   "specRef": "main",
-  "specCommit": "e36b0a20747430694b761e7ea83463dcfa327157",
+  "specCommit": "5c4fd945574cb980b34579400ad94d2edfacf9d7",
   "vendored": ["test-cases/reducers", "test-cases/round-trips", "test-cases/version-negotiation.json", "schema", "ts"]
 }

@@ -251,6 +251,25 @@ async def test_a_folder_on_a_machine_without_automations_is_refused(tmp_path: Pa
         await fleet.aclose()
 
 
+async def test_a_model_source_action_is_refused_out_loud(tmp_path: Path) -> None:
+    """A registration the gateway cannot place MUST be rejected, not dropped."""
+    fleet = _fleet(tmp_path, "mac")
+    try:
+        raw, _ = await _connect(fleet)
+        _, subscription = await raw.subscribe("ahp-root://")
+        watch = _Watch(subscription)
+        for action_type in ("root/modelSourceRegisterRequested", "root/modelSourceRemoved"):
+            sent = raw.dispatch("ahp-root://", {"type": action_type, "modelSourceId": "a"})
+            await watch.until(lambda kind=action_type: bool(watch.of(kind)))  # type: ignore[misc]
+            (echo,) = watch.of(action_type)
+            assert echo["origin"]["clientSeq"] == sent.client_seq
+            assert "model source" in echo["rejectionReason"]
+        watch.close()
+        await raw.shutdown()
+    finally:
+        await fleet.aclose()
+
+
 async def test_without_any_host_there_is_no_catalogue(tmp_path: Path) -> None:
     fleet = _fleet(tmp_path, "mac", without=("mac",))
     try:

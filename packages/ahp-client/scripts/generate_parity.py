@@ -209,7 +209,7 @@ server stays absent.
 
 ## Channels ({len(channels)})
 
-Reducers come from `ahp-protocol`, so all nine are available to the
+Reducers come from `ahp-protocol`, so all of them are available to the
 mirror, which binds any of them by name at registration. The TypeScript
 `AhpStateMirror` wires four and silently ignores every `ahp-chat:` snapshot.
 

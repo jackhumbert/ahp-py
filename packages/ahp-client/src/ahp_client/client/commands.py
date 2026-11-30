@@ -80,13 +80,15 @@ CALLER_SCOPED: Final[frozenset[str]] = frozenset(
         "createTerminal",
         "disposeTerminal",
         "fetchTurns",
+        "fetchDeferredTurns",
+        "createSearch",
         "completions",
         "invokeChangesetOperation",
         "createTcpConnection",
     }
 )
 
-#: Every client→server request. 32 of them; `unsubscribe` and `dispatchAction`
+#: Every client→server request. 34 of them; `unsubscribe` and `dispatchAction`
 #: are notifications and live on the client itself.
 COMMANDS: Final[frozenset[str]] = ROOT_SCOPED | AUTOMATIONS_SCOPED | CALLER_SCOPED
 
@@ -102,9 +104,9 @@ def _omit_none(params: Mapping[str, Any]) -> JsonObject:
 
 
 class CommandsMixin:
-    """28 wrappers, mixed into :class:`~ahp_client.client.AhpClient`.
+    """30 wrappers, mixed into :class:`~ahp_client.client.AhpClient`.
 
-    The other four of the 32 commands -- `initialize`, `ping`, `reconnect`,
+    The other four of the 34 commands -- `initialize`, `ping`, `reconnect`,
     `subscribe` -- are connection machinery and live on `AhpClient` itself.
     Kept in its own module so the command surface can be read, counted and
     tested without wading through that machinery.
@@ -287,6 +289,35 @@ class CommandsMixin:
         loses them entirely.
         """
         return await self._scoped("fetchTurns", chat, {"cursor": cursor, **extra})
+
+    async def fetch_deferred_turns(
+        self, chat: str, turn_id: str, *, end_turn_id: str | None = None
+    ) -> JsonObject:
+        """Ask for the full responses of a range of deferred turns (1.2.0, unreleased).
+
+        *chat* is the chat channel, as for `fetch_turns`, and the range runs
+        through *end_turn_id* inclusive. The result is empty: the host
+        dispatches `chat/turnsMaterialized` before responding, so the turns
+        arrive through the action stream and the mirror.
+
+        Requires ``ClientCapabilities.deferredTurns``, which this client does
+        not declare on its own, so no host sends it a deferred turn. Here so
+        every upstream command has a wrapper, and for a caller that declares it.
+        """
+        return await self._scoped(
+            "fetchDeferredTurns", chat, {"turnId": turn_id, "endTurnId": end_turn_id}
+        )
+
+    async def create_search(self, channel: str, query: Mapping[str, Any]) -> JsonObject:
+        """Start a search on *channel*, an ``ahp-search:`` URI the caller chooses.
+
+        1.2.0 (unreleased), experimental. The result is empty; subscribe to
+        *channel* for the results. A client MUST NOT send this unless the
+        handshake carried ``InitializeResult.search``. As with
+        `create_tcp_connection` that is not checked here, because the host
+        refuses it anyway (ADR 0008).
+        """
+        return await self._scoped("createSearch", channel, {"query": dict(query)})
 
     async def completions(self, channel: str, **extra: Any) -> JsonObject:
         """Completion items for a partially-typed input.

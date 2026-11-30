@@ -18,8 +18,8 @@ suite, so a dependency bump that moves the spec under it fails loudly.
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
 | Spec ref | `main` — past `spec/v1.1.0`; upstream's tree declares `1.2.0`, unreleased |
-| Spec commit | `e36b0a20747430694b761e7ea83463dcfa327157` |
-| Conformance corpus vendored from | `main` @ `e36b0a20` → `types/test-cases/` |
+| Spec commit | `5c4fd945574cb980b34579400ad94d2edfacf9d7` |
+| Conformance corpus vendored from | `main` @ `5c4fd945` → `types/test-cases/` |
 | `UPSTREAM_PROTOCOL_VERSION` | `1.2.0` — upstream's development version at that commit |
 | `UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS` | `1.0.0, 0.9.0` — what *upstream* declares (unchanged by the 1.1.0 release) |
 | `DEFAULT_SUPPORTED_VERSIONS` | `1.1.0, 1.0.0, 0.9.0` — what a peer built on this pin can honestly speak |
@@ -57,11 +57,53 @@ to be on it. Either way the archive is cut from the **commit**.
 moved `main` to `1.2.0`. The reasoning above holds one version up: upstream's
 TypeScript client built from `main` now offers `1.2.0`, so this pin stays on
 `main`, which contains the whole of `spec/v1.1.0` (every `reducer.ts` was
-diffed from `c301d494` through the tag to `e36b0a20`). The automations work in
+diffed from `c301d494` through the tag to `5c4fd945`). The automations work in
 #603 and #604 is on `main` only.
 
-For the record, as of **2026-11-24**: `spec/v1.1.0` is the newest spec tag,
-and the pinned commit is upstream `main`'s head, 10 first-parent commits past
+For the record, as of **2026-11-30**: `spec/v1.1.0` is still the newest spec tag,
+and the pinned commit is upstream `main`'s head, 18 first-parent commits past it.
+The change notes since the tag are in `docs/.changes/`.
+
+The `main` @ `e36b0a20` → `main` @ `5c4fd945` absorb (2026-11-30). Eight
+first-parent commits. Two existing `reducer.ts` files changed (`chat` and `root`)
+and `search` is new, all diffed by hand; the other eight are byte-identical.
+**Eleven reducers now.** Reducer fixtures 351 → 368 (chat 180 → 183, root 7 → 14,
+search 7), round-trips 119 → 139, and no existing fixture changed; all 149
+pre-existing JS-semantics cases regenerate byte-identically and 26 new ones cover
+the branches below. `UPSTREAM_PROTOCOL_VERSION` (`1.2.0`) and
+`DEFAULT_SUPPORTED_VERSIONS` (step 8) do not move: 1.2.0 is still unreleased. The
+distribution stays `0.2.0` (step 9): that version is not tagged yet, so this
+absorb is part of it.
+
+- **Deferred turns** (#620): `Turn` is `MaterializedTurn | DeferredTurn`, and a
+  deferred one has `isDeferred: true` and no `responseParts`. A host may send one
+  only to a client that declares `ClientCapabilities.deferredTurns`.
+  `fetchDeferredTurns` makes the host dispatch `chat/turnsMaterialized`, which
+  replaces deferred turns in place by id (the last duplicate wins) and leaves full
+  ones alone. `chat/turnResume` is a no-op on a deferred turn. Tail-window paging
+  (`SubscribeView.turns`, `turnsNextCursor`, `fetchTurns`, `chat/turnsLoaded`) is
+  deprecated but still supported. No peer here declares the capability or defers.
+- **`search`** (#629, experimental): `createSearch` opens an `ahp-search:` channel,
+  gated by `InitializeResult.search`. `search/queryChanged` keeps the old results
+  and sets `pending`; `search/resultsChanged` appends, or with `replace` swaps and
+  moves `pending` to `running`; `search/lifecycleChanged` replaces the lifecycle.
+  `SearchState` has a `lifecycle`, so `reducer_for_state` checks `results` first.
+- **Model sources** (#543, #622, #627): `RootState.modelSources`,
+  `SessionModelInfo.modelSourceId`, `AgentCapabilities.modelSourceRegistration`,
+  the `modelSource` authenticate target, `ErrorInfo.errorCode` and error `-32013
+  ModelSourceUnavailable`. `root/modelSourceSet` upserts by id and
+  `root/modelSourceRemoved` removes; `root/modelSourceRegisterRequested` changes
+  nothing.
+- **Three more client-dispatchable actions**: `root/modelSourceRegisterRequested`,
+  `root/modelSourceRemoved` and `search/queryChanged`. A host that gates on
+  `IS_CLIENT_DISPATCHABLE` alone starts accepting them with this pin. A host that
+  advertises no `modelSourceRegistration` MUST reject the first.
+- **wire, no reducer**: `AuthenticateParams.idToken` (#631, a credential, never
+  empty) and `DirectoryEntry.isSymlink` (#628): a link's `type` is its target's
+  only when access policy permits, and otherwise `file`.
+
+For the record, as of **2026-11-24**: `spec/v1.1.0` was the newest spec tag,
+and the pinned commit was upstream `main`'s head, 10 first-parent commits past
 it. Upstream's `CHANGELOG.md` has an empty `[1.2.0] — Unreleased` heading; the
 two change notes since the tag are in `docs/.changes/20261113-*.json`.
 
@@ -256,12 +298,12 @@ mapped into the wheel at `ahp_protocol/conformance/_upstream/` by hatch's
 
 | Vendored | Source | Why not fetched at runtime |
 |---|---|---|
-| `types/test-cases/reducers/**` (351 fixtures) | git repository only | not published as a release asset |
-| `types/test-cases/round-trips/**` (119 fixtures) | git repository only | same |
+| `types/test-cases/reducers/**` (368 fixtures) | git repository only | not published as a release asset |
+| `types/test-cases/round-trips/**` (139 fixtures) | git repository only | same |
 | `types/test-cases/version-negotiation.json` (22 cases) | git repository only | same |
 | `schema/*.schema.json` (5 files) | release asset **or** git repository | asset exists, but must match the pinned commit |
 | `ts/` — `registry.ts`, `action-origin.generated.ts`, `actions.ts`, `errors.ts`, `session-state.ts` | git repository only | the codegen inputs for `_generated.py` |
-| `ts/` — `messages.ts`, `commands.ts`, and `commands-{root,session,chat,terminal,changeset,resource-watch,automation,tcp}.ts` | git repository only | the command/notification maps and per-channel params the peers' parity and scoping gates read |
+| `ts/` — `messages.ts`, `commands.ts`, and `commands-{root,session,chat,terminal,changeset,resource-watch,automation,tcp,search}.ts` | git repository only | the command/notification maps and per-channel params the peers' parity and scoping gates read |
 
 The conformance corpora exist **only in the git repository**, never as release
 assets. Vendored files are committed and never fetched during a test run; the
@@ -314,6 +356,7 @@ Tracked so they can be removed when fixed upstream.
 | `chatReducer` read the wall clock in six places, so reducers were not pure. **Fixed at 0.9.0.** | The injectable clock stays for peers stamping `startedAt`; the harness still pins it to `9999`, which no 0.9.0 reducer reads. |
 | No unknown-action fixture exists for the `chat` reducer. | Covered by a local unit test instead. |
 | `ACTION_INTRODUCED_IN` (1.0.0) dates every new chat and session action `0.9.0`, though none is in the `spec/v0.9.0` tag, and dates `chat/canvasesChanged` and `canvas/stateChanged` `0.10.0`, a version that was never released. | Copied verbatim into `_generated.py`. Do not gate sending one of these on the negotiated version: a `0.9.0` peer would be told it has actions its reducers lack. Its reducer ignores them (invariant 3), so sending is harmless; withholding on these dates would be wrong. |
+| `ACTION_INTRODUCED_IN` dates `chat/turnsMaterialized` `1.1.0`, but it is not in the `spec/v1.1.0` tag. | Copied verbatim, as above. Do not gate on it. |
 | `canvasReducer` returns `undefined` as the next state for a `canvas/stateChanged` without `canvas`. | We return the state unchanged instead (invariant 3). |
 | The reducer corpus's comparator drops `null`-valued keys on both sides, so it cannot express absent-vs-explicit-`null`. | A second corpus (`tests/conformance/fixtures/js-semantics.json`) is generated by running adversarial cases through the real pinned TypeScript reducers and frozen verbatim. Compared byte-for-byte. |
 | JS signed-int32 bitwise on `SessionStatus` diverges from the u32 used by every runtime client. | We mask to u32, matching four of five clients. |

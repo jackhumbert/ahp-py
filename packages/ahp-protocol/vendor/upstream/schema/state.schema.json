@@ -454,6 +454,10 @@
           "type": "string",
           "description": "Error type identifier"
         },
+        "errorCode": {
+          "$ref": "#/$defs/AhpErrorCode",
+          "description": "The {@link AhpErrorCodes} value for this error, when one applies. For\nexample, a turn whose registered model source can't serve it ends with\n`ModelSourceUnavailable`.\n\nStability: 1.0 - Early development."
+        },
         "message": {
           "type": "string",
           "description": "Human-readable error message"
@@ -514,6 +518,9 @@
               "$ref": "#/$defs/AutomationRunState"
             },
             {
+              "$ref": "#/$defs/SearchState"
+            },
+            {
               "$ref": "#/$defs/EmptyState"
             }
           ],
@@ -560,6 +567,13 @@
         "config": {
           "$ref": "#/$defs/RootConfigState",
           "description": "Agent host configuration schema and current values"
+        },
+        "modelSources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelSource"
+          },
+          "description": "Model sources on this host, keyed by `id`: the sources agents offer\nmodels from, including ones clients registered. Clients use them to\nlabel and group each agent's {@link AgentInfo.models}.\n\nStability: 1.0 - Early development."
         },
         "_meta": {
           "type": "object",
@@ -630,6 +644,10 @@
         "multipleWorkingDirectories": {
           "$ref": "#/$defs/MultipleWorkingDirectoriesCapability",
           "description": "The session's agent can be granted tool access to more than one working\ndirectory. The directories are treated as equal peers except where the\nagent advertises a protected primary-slot option (some backends pin or\nreplace their first directory as a process root).\n\nWhen absent, clients MUST NOT mutate a session's or chat's working-directory\nset and MUST NOT set more than one entry in\n{@link CreateSessionParams.workingDirectories}."
+        },
+        "modelSourceRegistration": {
+          "$ref": "#/$defs/ModelSourceRegistrationCapability",
+          "description": "The agent serves models from registered model sources, in the listed\ndefinition formats.\n\nStability: 1.0 - Early development."
         }
       }
     },
@@ -666,7 +684,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Model identifier"
+          "description": "Model identifier, unique within the agent's {@link AgentInfo.models}.\nWhen several model sources serve the same upstream model, the host gives\neach entry its own ID. A host SHOULD keep a model's ID across catalog\nupdates and MUST NOT reuse an ID for a different source or upstream model."
         },
         "provider": {
           "type": "string",
@@ -708,6 +726,10 @@
         "vendor": {
           "type": "string",
           "description": "Vendor of this model as the provider reports it, for example `Anthropic`\nor `Azure OpenAI`. This is sometimes the company that serves the model\nrather than the one that built it. Not the same as {@link provider},\nwhich names the agent provider that owns this model. Absent when the\nprovider does not report a vendor. Providers MAY send any value; clients\nSHOULD fall back to a generic presentation for values they do not\nrecognize."
+        },
+        "modelSourceId": {
+          "type": "string",
+          "description": "The source this model comes from: the {@link ModelSource.id} of an entry\nin {@link RootState.modelSources} whose `provider` is this model's\n{@link provider}."
         }
       },
       "required": [
@@ -734,6 +756,185 @@
       },
       "required": [
         "id"
+      ]
+    },
+    "ModelSourceRegistrationCapability": {
+      "type": "object",
+      "description": "Options for the {@link AgentCapabilities.modelSourceRegistration} capability.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "formats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelSourceFormatInfo"
+          },
+          "description": "Definition formats the agent reads, most preferred first."
+        }
+      },
+      "required": [
+        "formats"
+      ]
+    },
+    "ModelSourceFormatInfo": {
+      "type": "object",
+      "description": "A definition format an agent reads. An object so it can grow, for example\nwith a JSON Schema for the format's definitions.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "A {@link ModelSourceRegistration.format} value."
+        }
+      },
+      "required": [
+        "format"
+      ]
+    },
+    "ModelSource": {
+      "type": "object",
+      "description": "A source that an agent provider offers models from, such as a service,\nsubscription, or endpoint. The host lists the sources an agent provides\nitself, and clients can register more with a definition.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Host-unique ID, chosen by whoever registers the source. Also the\n{@link SessionModelInfo.modelSourceId} of its models."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Agent provider whose agent serves the source's models."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable name."
+        },
+        "icons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Icon"
+          },
+          "description": "Icons for UI display."
+        },
+        "registration": {
+          "$ref": "#/$defs/ModelSourceRegistration",
+          "description": "How the source was registered. Absent on a source the agent provides\nitself."
+        },
+        "state": {
+          "$ref": "#/$defs/ModelSourceState",
+          "description": "The source's status."
+        },
+        "credentialResource": {
+          "$ref": "#/$defs/ProtectedResourceMetadata",
+          "description": "RFC 9728 metadata for the endpoint a registered source's credential is\nfor. Present whenever the source takes a credential, in every state, so\nany client can deliver or rotate one.\n\n`credentialResource.resource` is the endpoint URL as the definition\nnames it, in any scheme the agent supports (for example\n`http://localhost:11434/v1`). It's the value a client passes back as\n`authenticate({ resource })`."
+        },
+        "accountId": {
+          "type": "string",
+          "description": "The {@link AuthenticateParams.accountId} sent with the credential the\nhost most recently accepted."
+        },
+        "_meta": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Additional implementation-defined metadata for this model source.\nMUST NOT contain a credential."
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "displayName",
+        "state"
+      ]
+    },
+    "ModelSourceRegistration": {
+      "type": "object",
+      "description": "How a client, or the host from its own configuration, registered a model\nsource.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "description": "The format of `definition`: the `format` of one of the agent's\n{@link ModelSourceRegistrationCapability.formats}.\n\nAgents choose the formats they read. Some may read these common names:\n\n- `'openaiCompatible'`: an endpoint that implements OpenAI's API.\n- `'anthropic'`: an endpoint that implements Anthropic's Messages API.\n- `'azureOpenai'`: an Azure OpenAI deployment.\n- `'gemini'`: Google's Gemini API.\n\nOther formats are named with a namespace, such as\n`example.com/model-source@1`, so they don't collide."
+        },
+        "definition": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "How to reach the source, in `format`: endpoint, wire API, models, and so\non. The agent reads it. Every client can read it, so it MUST NOT contain\na credential.\n\nAn agent that reads one of the common format names might expect a shape\nlike `{ endpoint, wireApi?, apiVersion?, models? }`, where `endpoint` is\nthe API's base URI and each `models` entry is `{ id, name?,\nmaxContextWindow?, maxOutputTokens?, supportsVision?, supportsTools? }`,\nnamed as in {@link SessionModelInfo}."
+        }
+      },
+      "required": [
+        "format",
+        "definition"
+      ]
+    },
+    "ModelSourceStartingState": {
+      "type": "object",
+      "description": "The agent is reading and validating the definition, or listing the\nsource's models again after a credential change.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "kind": {
+          "const": "starting"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "ModelSourceReadyState": {
+      "type": "object",
+      "description": "The source is usable, and its models are in the catalog of the agent named\nby the model source's `provider`. They stay listed through later `starting`\nand `authRequired` states.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "kind": {
+          "const": "ready"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "ModelSourceAuthRequirement": {
+      "type": "object",
+      "description": "Why a model source needs a credential before it can be ready. Deliberately\ncarries no credential. The endpoint the credential is for is the\nmodel source's {@link ModelSource.credentialResource}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/ModelSourceAuthRequiredReason",
+          "description": "Why a credential is needed."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable hint the host writes, for example \"The endpoint rejected\nthe API key.\""
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "ModelSourceAuthRequiredState": {
+      "type": "object",
+      "description": "The source needs a credential before it can be used. A client answers with\n`authenticate`, the model source's `credentialResource.resource`, and a\n{@link ModelSourceAuthenticateTarget}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/ModelSourceAuthRequiredReason",
+          "description": "Why a credential is needed."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable hint the host writes, for example \"The endpoint rejected\nthe API key.\""
+        },
+        "kind": {
+          "const": "authRequired"
+        }
+      },
+      "required": [
+        "reason",
+        "kind"
+      ]
+    },
+    "ModelSourceErrorState": {
+      "type": "object",
+      "description": "The source failed, or the host declined it, for example by policy.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "kind": {
+          "const": "error"
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorInfo",
+          "description": "Error details the host writes. MUST NOT contain the credential."
+        }
+      },
+      "required": [
+        "kind",
+        "error"
       ]
     },
     "RootConfigState": {
@@ -2597,11 +2798,11 @@
           "items": {
             "$ref": "#/$defs/Turn"
           },
-          "description": "Completed turns"
+          "description": "Completed turns, oldest first.\n\nEntries may be {@link DeferredTurn | deferred} only for clients that\ndeclared {@link ClientCapabilities.deferredTurns | `deferredTurns`}."
         },
         "turnsNextCursor": {
           "type": "string",
-          "description": "Cursor for loading older completed turns into this chat state.\n\nPresence means `turns` is a tail window and more historical turns are\navailable. Pass this opaque cursor to `fetchTurns`; the host MUST insert\nthe loaded turns into state and update or clear this cursor before\nresponding. Absence means the state contains all retained turns."
+          "description": "Cursor for loading older completed turns into this chat state.\n\nPresence means `turns` is a tail window and more historical turns are\navailable. Pass this opaque cursor to `fetchTurns`; the host MUST insert\nthe loaded turns into state and update or clear this cursor before\nresponding. Absence means the state contains all retained turns.\n\nHosts SHOULD NOT set this for clients that declared\n{@link ClientCapabilities.deferredTurns | `deferredTurns`}. Instead, they\nSHOULD send every retained turn and defer the ones the client doesn't need\nyet.\n\nStability: 3 - Legacy."
         },
         "activeTurn": {
           "$ref": "#/$defs/ActiveTurn",
@@ -3301,9 +3502,9 @@
         "state"
       ]
     },
-    "Turn": {
+    "TurnBase": {
       "type": "object",
-      "description": "A completed request/response cycle.",
+      "description": "Fields shared by {@link MaterializedTurn} and {@link DeferredTurn}.",
       "properties": {
         "id": {
           "type": "string",
@@ -3321,13 +3522,6 @@
           "$ref": "#/$defs/Message",
           "description": "The message that initiated the turn"
         },
-        "responseParts": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ResponsePart"
-          },
-          "description": "All response content in stream order: text, tool calls, reasoning, and content refs.\n\nConsumers should derive display text by concatenating markdown parts,\nand find tool calls by filtering for `ToolCall` parts."
-        },
         "usage": {
           "$ref": "#/$defs/UsageInfo",
           "description": "Token usage info"
@@ -3340,8 +3534,96 @@
       "required": [
         "id",
         "message",
-        "responseParts",
         "state"
+      ]
+    },
+    "MaterializedTurn": {
+      "type": "object",
+      "description": "A completed request/response cycle, including its full response.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Turn identifier"
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when this turn started."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Turn duration in milliseconds."
+        },
+        "message": {
+          "$ref": "#/$defs/Message",
+          "description": "The message that initiated the turn"
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageInfo",
+          "description": "Token usage info"
+        },
+        "state": {
+          "$ref": "#/$defs/TurnState",
+          "description": "How the turn ended"
+        },
+        "isDeferred": {
+          "type": "boolean",
+          "const": false,
+          "description": "Absent or `false`: this turn carries its full response."
+        },
+        "responseParts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResponsePart"
+          },
+          "description": "All response content in stream order: text, tool calls, reasoning, and content refs.\n\nConsumers should derive display text by concatenating markdown parts,\nand find tool calls by filtering for `ToolCall` parts."
+        }
+      },
+      "required": [
+        "id",
+        "message",
+        "state",
+        "responseParts"
+      ]
+    },
+    "DeferredTurn": {
+      "type": "object",
+      "description": "A completed turn whose response the host has not sent yet.\n\nThe turn keeps its position in {@link ChatState.turns}, so clients can show\nthe initiating message and outcome without downloading the response.\nRequest the response with {@link FetchDeferredTurnsParams | `fetchDeferredTurns`};\nthe host replaces the entry in place with a {@link MaterializedTurn} via\n{@link ChatTurnsMaterializedAction | `chat/turnsMaterialized`}.\n\nHosts MUST NOT send a `DeferredTurn` to a client that did not declare\n{@link ClientCapabilities.deferredTurns | `deferredTurns`}, in a snapshot,\naction, or command result. Those clients receive the corresponding\n{@link MaterializedTurn}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Turn identifier"
+        },
+        "startedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when this turn started."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Turn duration in milliseconds."
+        },
+        "message": {
+          "$ref": "#/$defs/Message",
+          "description": "The message that initiated the turn"
+        },
+        "usage": {
+          "$ref": "#/$defs/UsageInfo",
+          "description": "Token usage info"
+        },
+        "state": {
+          "$ref": "#/$defs/TurnState",
+          "description": "How the turn ended"
+        },
+        "isDeferred": {
+          "type": "boolean",
+          "const": true,
+          "description": "Marks a turn without `responseParts`."
+        }
+      },
+      "required": [
+        "id",
+        "message",
+        "state",
+        "isDeferred"
       ]
     },
     "ActiveTurn": {
@@ -6133,6 +6415,477 @@
       "description": "Present when the host supports `createTcpConnection`.\n\nA client creates a connection with `createTcpConnection`, then subscribes to\nits channel with windowed delivery. A TCP channel's state is an\n{@link EmptyState}; its data is sent in `tcp/data` and `tcp/eof`\nnotifications. TCP connections do not survive the loss of the AHP connection.\n\nStability: 1.0 - Early development.",
       "properties": {}
     },
+    "SearchCapability": {
+      "type": "object",
+      "description": "Present when the host supports `createSearch`.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchTargetKind"
+          },
+          "description": "The target kinds the host can search. A client MUST NOT send a\n{@link SearchTarget} whose kind is not listed here."
+        }
+      },
+      "required": [
+        "targets"
+      ]
+    },
+    "SearchQuery": {
+      "type": "object",
+      "description": "What a search looks for and where.\n\nThe client sends a query in `createSearch` and replaces it with\n{@link SearchQueryChangedAction | `search/queryChanged`}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The text to search for. Its meaning depends on the target: see\n{@link SearchTarget}. An empty `text` matches nothing; the host completes\nthe search with no results."
+        },
+        "matchCase": {
+          "type": "boolean",
+          "description": "Match case. Defaults to `false`."
+        },
+        "wholeWord": {
+          "type": "boolean",
+          "description": "Match only whole words. Defaults to `false`."
+        },
+        "isRegex": {
+          "type": "boolean",
+          "description": "Treat `text` as a regular expression. Defaults to `false`."
+        },
+        "fuzzy": {
+          "type": "boolean",
+          "description": "A hint that precise matching isn't expected, for example because the\nsearch powers a quick-find picker. The host MAY then match loosely, rank\nresults by how well they match, and ignore {@link isRegex} and\n{@link wholeWord}. Defaults to `false`."
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchTarget"
+          },
+          "description": "Where to search. MUST contain at least one target."
+        },
+        "maxResults": {
+          "type": "integer",
+          "description": "The maximum number of results. The host MAY apply a lower limit, and\ncompletes the search with {@link SearchCompletionReason.LimitReached}\nwhen it reaches the limit that applies.",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "text",
+        "targets"
+      ]
+    },
+    "FileSearchTargetBase": {
+      "type": "object",
+      "description": "Shared fields for file search targets.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "The folders to search. MUST contain at least one URI."
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. When present, only matching files are searched."
+        },
+        "excludes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. Matching files are not searched."
+        },
+        "includeIgnored": {
+          "type": "boolean",
+          "description": "Also search files that the host's ignore rules, such as `.gitignore`\nfiles, would otherwise skip. Defaults to `false`. `excludes` still apply."
+        }
+      },
+      "required": [
+        "roots"
+      ]
+    },
+    "FileNamesSearchTarget": {
+      "type": "object",
+      "description": "Searches file paths under {@link FileSearchTargetBase.roots}.\n\nThe host decides how to match {@link SearchQuery.text} against file paths,\nfor example with fuzzy matching, and which query options apply. Results\nare {@link FileNameSearchResult}s.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "The folders to search. MUST contain at least one URI."
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. When present, only matching files are searched."
+        },
+        "excludes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. Matching files are not searched."
+        },
+        "includeIgnored": {
+          "type": "boolean",
+          "description": "Also search files that the host's ignore rules, such as `.gitignore`\nfiles, would otherwise skip. Defaults to `false`. `excludes` still apply."
+        },
+        "kind": {
+          "const": "fileNames"
+        }
+      },
+      "required": [
+        "roots",
+        "kind"
+      ]
+    },
+    "FileTextSearchTarget": {
+      "type": "object",
+      "description": "Searches the text content of files under {@link FileSearchTargetBase.roots}.\nResults are {@link FileTextSearchResult}s.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "The folders to search. MUST contain at least one URI."
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. When present, only matching files are searched."
+        },
+        "excludes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Glob patterns relative to a root. Matching files are not searched."
+        },
+        "includeIgnored": {
+          "type": "boolean",
+          "description": "Also search files that the host's ignore rules, such as `.gitignore`\nfiles, would otherwise skip. Defaults to `false`. `excludes` still apply."
+        },
+        "kind": {
+          "const": "fileText"
+        }
+      },
+      "required": [
+        "roots",
+        "kind"
+      ]
+    },
+    "SessionsSearchTarget": {
+      "type": "object",
+      "description": "Searches the host's sessions, the same sessions that `listSessions`\nreturns. The host decides which session content it matches, for example\ntitles or requests. Results are {@link SessionSearchResult}s.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "kind": {
+          "const": "sessions"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "ChatMessagesSearchTarget": {
+      "type": "object",
+      "description": "Searches the visible text of chat requests and responses, including the\nresponses of deferred turns. Results are\n{@link ChatMessageSearchResult}s.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "kind": {
+          "const": "chatMessages"
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/URI"
+          },
+          "description": "The chats to search. MUST contain at least one chat URI."
+        }
+      },
+      "required": [
+        "kind",
+        "chats"
+      ]
+    },
+    "SearchHighlight": {
+      "type": "object",
+      "description": "A matched span within {@link SearchMatch.text}: the half-open interval\n`[rangeStart, rangeEnd)` of character offsets, measured in UTF-16 code\nunits, as in {@link CompletionItem.rangeStart}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "rangeStart": {
+          "type": "integer",
+          "description": "The start of the span.",
+          "minimum": 0
+        },
+        "rangeEnd": {
+          "type": "integer",
+          "description": "The end of the span, exclusive. MUST be greater than {@link rangeStart}\nand at most the length of {@link SearchMatch.text}.",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "rangeStart",
+        "rangeEnd"
+      ]
+    },
+    "SearchMatch": {
+      "type": "object",
+      "description": "The matched text of a result, with the matched spans highlighted. The host\nchooses how much text around the match to include.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The text to display."
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchHighlight"
+          },
+          "description": "The matched spans, in order. Spans MUST NOT overlap."
+        }
+      },
+      "required": [
+        "text",
+        "highlights"
+      ]
+    },
+    "SearchResultBase": {
+      "type": "object",
+      "description": "Shared fields for search results. Each result is one match.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "The resource that contains the match."
+        },
+        "match": {
+          "$ref": "#/$defs/SearchMatch",
+          "description": "The text to display, with the matched spans highlighted."
+        },
+        "score": {
+          "type": "number",
+          "description": "How well the result matches; higher is better. Scores have no fixed\nrange, and are comparable across all results of one search. Clients\nSHOULD show results in descending score order. A host that does not rank\nresults omits the score."
+        }
+      },
+      "required": [
+        "resource",
+        "match"
+      ]
+    },
+    "FileNameSearchResult": {
+      "type": "object",
+      "description": "A file whose path matches. {@link SearchResultBase.resource} is the file;\nthe match text is its path, usually relative to the root that contains it.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "The resource that contains the match."
+        },
+        "match": {
+          "$ref": "#/$defs/SearchMatch",
+          "description": "The text to display, with the matched spans highlighted."
+        },
+        "score": {
+          "type": "number",
+          "description": "How well the result matches; higher is better. Scores have no fixed\nrange, and are comparable across all results of one search. Clients\nSHOULD show results in descending score order. A host that does not rank\nresults omits the score."
+        },
+        "kind": {
+          "const": "fileName"
+        }
+      },
+      "required": [
+        "resource",
+        "match",
+        "kind"
+      ]
+    },
+    "FileTextSearchResult": {
+      "type": "object",
+      "description": "A match in the text of a file. {@link SearchResultBase.resource} is the\nfile; the match text is the text around the match, usually its line.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "The resource that contains the match."
+        },
+        "match": {
+          "$ref": "#/$defs/SearchMatch",
+          "description": "The text to display, with the matched spans highlighted."
+        },
+        "score": {
+          "type": "number",
+          "description": "How well the result matches; higher is better. Scores have no fixed\nrange, and are comparable across all results of one search. Clients\nSHOULD show results in descending score order. A host that does not rank\nresults omits the score."
+        },
+        "kind": {
+          "const": "fileText"
+        },
+        "range": {
+          "$ref": "#/$defs/TextRange",
+          "description": "The location of the match in the file."
+        }
+      },
+      "required": [
+        "resource",
+        "match",
+        "kind",
+        "range"
+      ]
+    },
+    "SessionSearchResult": {
+      "type": "object",
+      "description": "A session whose content matches. {@link SearchResultBase.resource} is the\nsession URI.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "The resource that contains the match."
+        },
+        "match": {
+          "$ref": "#/$defs/SearchMatch",
+          "description": "The text to display, with the matched spans highlighted."
+        },
+        "score": {
+          "type": "number",
+          "description": "How well the result matches; higher is better. Scores have no fixed\nrange, and are comparable across all results of one search. Clients\nSHOULD show results in descending score order. A host that does not rank\nresults omits the score."
+        },
+        "kind": {
+          "const": "session"
+        },
+        "title": {
+          "type": "string",
+          "description": "The session's title."
+        }
+      },
+      "required": [
+        "resource",
+        "match",
+        "kind",
+        "title"
+      ]
+    },
+    "ChatMessageSearchResult": {
+      "type": "object",
+      "description": "A match in a chat request or response. {@link SearchResultBase.resource}\nis the chat URI.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/URI",
+          "description": "The resource that contains the match."
+        },
+        "match": {
+          "$ref": "#/$defs/SearchMatch",
+          "description": "The text to display, with the matched spans highlighted."
+        },
+        "score": {
+          "type": "number",
+          "description": "How well the result matches; higher is better. Scores have no fixed\nrange, and are comparable across all results of one search. Clients\nSHOULD show results in descending score order. A host that does not rank\nresults omits the score."
+        },
+        "kind": {
+          "const": "chatMessage"
+        },
+        "title": {
+          "type": "string",
+          "description": "The chat's title."
+        },
+        "turnId": {
+          "type": "string",
+          "description": "The ID of the turn that contains the match."
+        }
+      },
+      "required": [
+        "resource",
+        "match",
+        "kind",
+        "title",
+        "turnId"
+      ]
+    },
+    "SearchPendingLifecycleState": {
+      "type": "object",
+      "description": "The query changed and the host has not replaced the results yet. Clients\nMAY show the previous query's results differently, for example dimmed.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "status": {
+          "const": "pending"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "SearchRunningLifecycleState": {
+      "type": "object",
+      "description": "The host is searching and may add more results.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "status": {
+          "const": "running"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "SearchCompletedLifecycleState": {
+      "type": "object",
+      "description": "The host found every result for the query. A host that watches the\nsearched files, sessions, or chats MAY still change the results later.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "status": {
+          "const": "completed"
+        },
+        "reason": {
+          "$ref": "#/$defs/SearchCompletionReason",
+          "description": "Why the search completed."
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ]
+    },
+    "SearchFailedLifecycleState": {
+      "type": "object",
+      "description": "The search failed. Results found before the failure remain in\n{@link SearchState.results}.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "status": {
+          "const": "failed"
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorInfo",
+          "description": "Why the search failed, for example an invalid regular expression."
+        }
+      },
+      "required": [
+        "status",
+        "error"
+      ]
+    },
+    "SearchState": {
+      "type": "object",
+      "description": "Full state for one search, returned when a client subscribes to its\n`ahp-search:` URI.\n\nStability: 1.0 - Early development.",
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/SearchQuery",
+          "description": "The current query."
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchResult"
+          },
+          "description": "Results in the order the host found them. Sort by\n{@link SearchResultBase.score} to rank them. While {@link lifecycle} is\n{@link SearchLifecycleStatus.Pending | pending}, these are results for the\nprevious query."
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/SearchLifecycleState",
+          "description": "Where the search is in its lifecycle."
+        }
+      },
+      "required": [
+        "query",
+        "results",
+        "lifecycle"
+      ]
+    },
     "StringOrMarkdown": {
       "oneOf": [
         {
@@ -6168,6 +6921,23 @@
         }
       ],
       "description": "A primitive JSON value: a string, number, boolean, or `null`."
+    },
+    "ModelSourceState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ModelSourceStartingState"
+        },
+        {
+          "$ref": "#/$defs/ModelSourceReadyState"
+        },
+        {
+          "$ref": "#/$defs/ModelSourceAuthRequiredState"
+        },
+        {
+          "$ref": "#/$defs/ModelSourceErrorState"
+        }
+      ],
+      "description": "Lifecycle state of a {@link ModelSource}, discriminated by\n`kind` (a {@link ModelSourceStatus} value)."
     },
     "SessionOrigin": {
       "$ref": "#/$defs/AutomationSessionOrigin",
@@ -6478,6 +7248,17 @@
       ],
       "description": "Draft, submitted, or skipped answer for one question."
     },
+    "Turn": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MaterializedTurn"
+        },
+        {
+          "$ref": "#/$defs/DeferredTurn"
+        }
+      ],
+      "description": "A completed request/response cycle: either a {@link MaterializedTurn} with\nits full response or a {@link DeferredTurn}, discriminated by `isDeferred`."
+    },
     "MessageAttachment": {
       "oneOf": [
         {
@@ -6717,6 +7498,57 @@
       ],
       "description": "Discriminated lifecycle of an automation run."
     },
+    "SearchTarget": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FileNamesSearchTarget"
+        },
+        {
+          "$ref": "#/$defs/FileTextSearchTarget"
+        },
+        {
+          "$ref": "#/$defs/SessionsSearchTarget"
+        },
+        {
+          "$ref": "#/$defs/ChatMessagesSearchTarget"
+        }
+      ],
+      "description": "One place to search."
+    },
+    "SearchResult": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FileNameSearchResult"
+        },
+        {
+          "$ref": "#/$defs/FileTextSearchResult"
+        },
+        {
+          "$ref": "#/$defs/SessionSearchResult"
+        },
+        {
+          "$ref": "#/$defs/ChatMessageSearchResult"
+        }
+      ],
+      "description": "One search match."
+    },
+    "SearchLifecycleState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SearchPendingLifecycleState"
+        },
+        {
+          "$ref": "#/$defs/SearchRunningLifecycleState"
+        },
+        {
+          "$ref": "#/$defs/SearchCompletedLifecycleState"
+        },
+        {
+          "$ref": "#/$defs/SearchFailedLifecycleState"
+        }
+      ],
+      "description": "Discriminated lifecycle of a search."
+    },
     "URI": {
       "type": "string",
       "description": "A URI string (e.g. `ahp-root://`, `ahp-session:/<uuid>`, or `ahp-chat:/<uuid>`)."
@@ -6730,6 +7562,10 @@
       "type": "string",
       "description": "How the server resumes sending data on a windowed subscription after\nreconnection."
     },
+    "AhpErrorCode": {
+      "type": "integer",
+      "description": "An AHP application error code, such as a value of `AhpErrorCodes`."
+    },
     "PolicyState": {
       "enum": [
         "enabled",
@@ -6738,6 +7574,16 @@
       ],
       "type": "string",
       "description": "Policy configuration state for a model."
+    },
+    "ModelSourceAuthRequiredReason": {
+      "enum": [
+        "required",
+        "expired",
+        "rejected",
+        "revoked"
+      ],
+      "type": "string",
+      "description": "Why a model source needs a credential. Specific to model sources: the\nshared `AuthRequiredReason` folds rejection and revocation into `expired`."
     },
     "SessionStatus": {
       "type": "integer",
@@ -6902,6 +7748,24 @@
       ],
       "type": "string",
       "description": "Operations the host currently permits for an automation.\n\nThe list on {@link AutomationEntry.operations} is authoritative and may\nchange over time. Clients MUST NOT infer permission from capabilities alone:\ncapabilities describe what the host implementation can support, while\noperations describe what is allowed for this particular automation now."
+    },
+    "SearchTargetKind": {
+      "enum": [
+        "fileNames",
+        "fileText",
+        "sessions",
+        "chatMessages"
+      ],
+      "type": "string",
+      "description": "Discriminant for {@link SearchTarget}."
+    },
+    "SearchCompletionReason": {
+      "enum": [
+        "exhausted",
+        "limitReached"
+      ],
+      "type": "string",
+      "description": "Why a search completed."
     }
   }
 }

@@ -6,6 +6,14 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Changed — search and model sources are refused (upstream `main` @ `5c4fd945`)
+
+- `createSearch` is refused with `-32009` before routing: a lone node would otherwise have
+  searched sessions and chats the gateway's access check was never asked about.
+- `modelSourceRegistration` is dropped from every merged agent, and a model source action on
+  the root channel is echoed with a `rejectionReason` rather than dropped.
+- `fetchDeferredTurns` counts as a read for the run access check, like `fetchTurns`.
+
 ### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
 
 - The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,

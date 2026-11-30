@@ -246,6 +246,10 @@ DEFAULT_AUTOMATION_HISTORY: Final = 20
 #: Terminal runs kept on disk per automation, beyond which the oldest go -- run
 #: channel, idempotency key and all. `fetchAutomationRuns` pages within this.
 _RETAINED_RUNS: Final = 100
+#: Client-dispatchable since 1.2.0 (unreleased), and refused by this host.
+_MODEL_SOURCE_ACTIONS: Final = frozenset(
+    {"root/modelSourceRegisterRequested", "root/modelSourceRemoved"}
+)
 
 #: The scheduler wakes at least this often even with nothing due, so a clock
 #: that jumped (a laptop waking from sleep) is noticed within a minute.
@@ -3266,6 +3270,15 @@ class Host:
             return await self._dispose_session(connection, params)
         if method == "fetchTurns":
             return await self._fetch_turns(connection, params)
+        if method == "fetchDeferredTurns":
+            return self._fetch_deferred_turns(connection, params)
+        if method == "createSearch":
+            # Experimental (1.2.0, unreleased): "A client MUST NOT send
+            # `createSearch` unless" the host advertises
+            # `InitializeResult.search`, which this one never does.
+            raise errors.AhpError(
+                AHP_ERROR_CODES["PermissionDenied"], "This host does not serve searches"
+            )
         if method == "createTerminal":
             return await self._create_terminal(connection, params)
         if method == "disposeTerminal":
@@ -3838,6 +3851,38 @@ class Host:
             raise errors.invalid_params("unrecognised turns cursor")
 
         await self.sequencer.publish(channel, {"type": "chat/turnsLoaded", "turns": []})
+        return {}
+
+    def _fetch_deferred_turns(
+        self, connection: Connection, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Materialize a range of deferred turns. This host never defers one.
+
+        Deferring is a MAY, so every turn this host sends is already full, and
+        "full turns in the range are left unchanged": there is nothing for
+        `chat/turnsMaterialized` to replace and none is dispatched. The range
+        is still checked, because the host "MUST reject" one it cannot find or
+        that runs backwards, and a client must not read `{}` as success.
+        """
+        channel = params.get("channel")
+        if not isinstance(channel, str):
+            raise errors.invalid_params("channel is required")
+        if not self.policy.may_see_channel(connection.info, channel):
+            raise errors.AhpError(-32009, f"Not permitted to observe {channel}")
+        if self.sequencer.reducer_of(channel) != "chat":
+            raise errors.invalid_params(f"{channel} is not a chat channel")
+        first = params.get("turnId")
+        # Absent means "only `turnId`"; an explicit null is not absent.
+        last = params.get("endTurnId") if "endTurnId" in params else first
+        if not isinstance(first, str) or not isinstance(last, str):
+            raise errors.invalid_params("turnId and endTurnId must be strings")
+        state = self.sequencer.state_of(channel)
+        turns = state.get("turns") if isinstance(state, Mapping) else None
+        start, end = js.index_of(turns, "id", first), js.index_of(turns, "id", last)
+        if start < 0 or end < 0:
+            raise errors.invalid_params("turnId or endTurnId is not a turn of this chat")
+        if end < start:
+            raise errors.invalid_params("endTurnId precedes turnId")
         return {}
 
     # ─── resources ───────────────────────────────────────────────────────
@@ -9011,6 +9056,16 @@ class Host:
 
         if action_type.startswith(("automation/", "automationRun/")):
             return self._validate_automation_action(connection, channel, action)
+
+        # 1.2.0 (unreleased) features this host does not have. The generated
+        # table lets a client dispatch them, so without this they would be
+        # echoed as accepted and then do nothing. For a registration the spec
+        # requires it: "Server MUST reject the action" when the agent does not
+        # advertise `modelSourceRegistration`, and none here does.
+        if action_type in _MODEL_SOURCE_ACTIONS:
+            return "this host does not support model source registration"
+        if action_type.startswith("search/"):
+            return "this host does not serve searches"
 
         # Shape before meaning: a tool-call action missing a REQUIRED field is
         # sequenced and fanned out, then applied by no reducer -- while the host

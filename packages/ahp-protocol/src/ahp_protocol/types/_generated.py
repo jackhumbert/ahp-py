@@ -2,7 +2,7 @@
 
 Regenerate with `python scripts/generate_tables.py`.
 
-Source: main (e36b0a20747430694b761e7ea83463dcfa327157)
+Source: main (5c4fd945574cb980b34579400ad94d2edfacf9d7)
 """
 
 from __future__ import annotations
@@ -80,6 +80,7 @@ ACTION_TYPES: Final[frozenset[str]] = frozenset([
     'chat/turnResume',
     'chat/turnStarted',
     'chat/turnsLoaded',
+    'chat/turnsMaterialized',
     'chat/usage',
     'chat/workingDirectoryRemoved',
     'chat/workingDirectorySet',
@@ -87,7 +88,13 @@ ACTION_TYPES: Final[frozenset[str]] = frozenset([
     'root/activeSessionsChanged',
     'root/agentsChanged',
     'root/configChanged',
+    'root/modelSourceRegisterRequested',
+    'root/modelSourceRemoved',
+    'root/modelSourceSet',
     'root/terminalsChanged',
+    'search/lifecycleChanged',
+    'search/queryChanged',
+    'search/resultsChanged',
     'session/activeClientRemoved',
     'session/activeClientSet',
     'session/activityChanged',
@@ -139,6 +146,9 @@ IS_CLIENT_DISPATCHABLE: Final[dict[str, bool]] = {
     'root/activeSessionsChanged': False,
     'root/terminalsChanged': False,
     'root/configChanged': True,
+    'root/modelSourceRegisterRequested': True,
+    'root/modelSourceSet': False,
+    'root/modelSourceRemoved': True,
     'session/ready': False,
     'session/creationFailed': False,
     'session/chatAdded': False,
@@ -209,6 +219,7 @@ IS_CLIENT_DISPATCHABLE: Final[dict[str, bool]] = {
     'chat/inputCompleted': True,
     'chat/truncated': True,
     'chat/turnsLoaded': False,
+    'chat/turnsMaterialized': False,
     'changeset/statusChanged': False,
     'changeset/fileSet': False,
     'changeset/fileRemoved': False,
@@ -234,6 +245,9 @@ IS_CLIENT_DISPATCHABLE: Final[dict[str, bool]] = {
     'terminal/commandExecuted': False,
     'terminal/commandFinished': False,
     'resourceWatch/changed': False,
+    'search/queryChanged': True,
+    'search/resultsChanged': False,
+    'search/lifecycleChanged': False,
     'automation/createRequested': True,
     'automation/updateRequested': True,
     'automation/set': False,
@@ -321,6 +335,7 @@ ACTION_INTRODUCED_IN: Final[dict[str, str]] = {
     'chat/inputCompleted': '0.4.0',
     'chat/truncated': '0.4.0',
     'chat/turnsLoaded': '0.5.1',
+    'chat/turnsMaterialized': '1.1.0',
     'changeset/statusChanged': '0.2.0',
     'changeset/fileSet': '0.2.0',
     'changeset/fileRemoved': '0.2.0',
@@ -336,6 +351,9 @@ ACTION_INTRODUCED_IN: Final[dict[str, str]] = {
     'annotations/entryRemoved': '0.4.0',
     'root/terminalsChanged': '0.1.0',
     'root/configChanged': '0.1.0',
+    'root/modelSourceRegisterRequested': '1.2.0',
+    'root/modelSourceSet': '1.2.0',
+    'root/modelSourceRemoved': '1.2.0',
     'terminal/data': '0.1.0',
     'terminal/input': '0.1.0',
     'terminal/resized': '0.1.0',
@@ -348,6 +366,9 @@ ACTION_INTRODUCED_IN: Final[dict[str, str]] = {
     'terminal/commandExecuted': '0.1.0',
     'terminal/commandFinished': '0.1.0',
     'resourceWatch/changed': '0.2.0',
+    'search/queryChanged': '1.2.0',
+    'search/resultsChanged': '1.2.0',
+    'search/lifecycleChanged': '1.2.0',
     'automation/createRequested': '0.8.0',
     'automation/updateRequested': '0.8.0',
     'automation/set': '0.8.0',
@@ -403,4 +424,5 @@ AHP_ERROR_CODES: Final[dict[str, int]] = {
     'AlreadyExists': -32010,
     'Conflict': -32011,
     'TcpConnectionOpenFailed': -32012,
+    'ModelSourceUnavailable': -32013,
 }

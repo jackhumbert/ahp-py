@@ -1,4 +1,4 @@
-"""The upstream 351-fixture reducer corpus.
+"""The upstream 368-fixture reducer corpus.
 
 This is the project's central conformance claim: our reducers produce the same
 state as the reference implementation for the same action sequence. It is the
@@ -48,6 +48,7 @@ IN_SCOPE = frozenset(
         "automation",
         "automationRun",
         "canvas",
+        "search",
     }
 )
 
@@ -64,27 +65,28 @@ def _ids(fixtures: list[ReducerFixture]) -> list[str]:
 
 def test_corpus_is_intact() -> None:
     """Pin the corpus shape so a pin bump that changes it is noticed."""
-    assert len(ALL_FIXTURES) == 351
+    assert len(ALL_FIXTURES) == 368
     counts: dict[str, int] = {}
     for fixture in ALL_FIXTURES:
         counts[fixture.reducer] = counts.get(fixture.reducer, 0) + 1
     assert counts == {
-        "chat": 180,
+        "chat": 183,
         "session": 96,
         "terminal": 19,
         "changeset": 25,
         "annotations": 10,
-        "root": 7,
+        "root": 14,
         "resourceWatch": 2,
         "automation": 7,
         "automationRun": 2,
         "canvas": 3,
+        "search": 7,
     }
 
 
 def test_scope_split_is_explicit() -> None:
     """State plainly how much of the corpus we run, so it cannot drift silently."""
-    assert len(SCOPED) == 351, "the whole corpus is in scope"
+    assert len(SCOPED) == 368, "the whole corpus is in scope"
     assert len(UNSCOPED) == 0
     assert {f.reducer for f in UNSCOPED} == OUT_OF_SCOPE
 

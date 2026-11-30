@@ -55,6 +55,8 @@ AUTOMATIONS_URI: Final = "ahp-automations://"
 _AUTOMATION_RUN_PREFIX: Final = "ahp-automation-run:"
 #: One live canvas a chat advertises in `ChatState.canvases` (1.0.0, experimental).
 _CANVAS_PREFIX: Final = "ahp-canvas:"
+#: One search, on a URI the client chose in `createSearch` (1.2.0, experimental).
+_SEARCH_PREFIX: Final = "ahp-search:"
 
 
 _SINGLETONS: Final = {"ahp-root": ROOT_URI, "ahp-automations": AUTOMATIONS_URI}
@@ -89,6 +91,7 @@ class ChannelKind(Enum):
     AUTOMATION = "automation"
     AUTOMATION_RUN = "automationRun"
     CANVAS = "canvas"
+    SEARCH = "search"
     #: A scheme we do not know. Clients MUST NOT subscribe to one, but a peer
     #: must still answer rather than crash.
     UNKNOWN = "unknown"
@@ -121,6 +124,8 @@ def classify(uri: str) -> ChannelKind:
         return ChannelKind.AUTOMATION_RUN
     if uri.startswith(_CANVAS_PREFIX):
         return ChannelKind.CANVAS
+    if uri.startswith(_SEARCH_PREFIX):
+        return ChannelKind.SEARCH
     return ChannelKind.UNKNOWN
 
 
@@ -131,23 +136,25 @@ def classify(uri: str) -> ChannelKind:
 #: would classify every session as an annotations channel; ``lifecycle`` is
 #: checked before both for exactly that reason. Since 0.9.0 ``lifecycle`` is no
 #: longer the session's alone -- ``TerminalState`` and ``AutomationRunState``
-#: carry one too -- so ``claim`` and ``automation``, which only those two have,
-#: are checked before it. ``agents`` comes first because ``RootState`` is the
+#: carry one too, and so does ``SearchState`` (1.2.0) -- so ``claim``,
+#: ``automation`` and ``results``, which only those three have, are checked
+#: before it. ``agents`` comes first because ``RootState`` is the
 #: only state carrying it, and ``root`` -- the watched directory of a
 #: ``ResourceWatchState`` -- is checked after it so the two cannot collide.
 #: ``canvasId`` is the one key every ``CanvasState`` (1.0.0) must carry and no
 #: other state has; a chat holds only ``canvases`` references.
 #:
-#: Verified against all 351 upstream reducer fixtures by
+#: Verified against all 368 upstream reducer fixtures by
 #: ``tests/conformance/test_state_shapes.py``: every one of them classifies to
 #: the reducer the fixture itself declares, with no unclassifiable case --
-#: root 7, session 96, chat 180, terminal 19, changeset 25, resourceWatch 2,
-#: annotations 10, automation 7, automationRun 2, canvas 3. That is 351
-#: correctness cases from data neither peer wrote.
+#: root 14, session 96, chat 183, terminal 19, changeset 25, resourceWatch 2,
+#: annotations 10, automation 7, automationRun 2, canvas 3, search 7. That
+#: is 368 correctness cases from data neither peer wrote.
 _SHAPE_ORDER: Final[tuple[tuple[str, str], ...]] = (
     ("agents", "root"),
     ("claim", "terminal"),
     ("automation", "automationRun"),
+    ("results", "search"),
     ("lifecycle", "session"),
     ("turns", "chat"),
     ("files", "changeset"),

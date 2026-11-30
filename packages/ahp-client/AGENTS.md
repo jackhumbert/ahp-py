@@ -46,8 +46,8 @@ exceptions below; M9 (release) is not.** The suite (count it from
 `pytest --collect-only`, never from prose — a number here went stale twice),
 `mypy --strict`, `ruff`, `ruff format` and three import-linter contracts
 green. A full turn runs against the sibling Python host. The shared layer
-([`ahp-protocol`][protocol]) is green on 351 reducer fixtures,
-119 round-trips and the JS-semantics oracle.
+([`ahp-protocol`][protocol]) is green on 368 reducer fixtures,
+139 round-trips and the JS-semantics oracle.
 
 The two exceptions, so nobody re-discovers them: **`MultiHostStateMirror`
 (§6.3) was never built** — `hosts/` supervises one host per runtime, and an
@@ -63,7 +63,7 @@ scopes and M9 has not reached.
 
 ## Depend on the shared layer; do not fork it
 
-`ahp-protocol` holds the wire types, all ten reducers, version
+`ahp-protocol` holds the wire types, all eleven reducers, version
 negotiation, the error taxonomy, the transport ABC and the conformance corpora.
 **Do not copy any of it into this repository**, and do not re-port a reducer.
 The reducers are ~2,500 lines of hand-ported JavaScript semantics with a
@@ -104,15 +104,15 @@ code they justify.
 
 ## Verified surface (count from the code, never from prose)
 
-- **32** client→server requests, **7** client notifications of which this
+- **34** client→server requests, **7** client notifications of which this
   client sends **2** — the other five exist only on a windowed subscription
   (1.1.0, experimental), which it never offers. The sibling host dispatches
-  all 34, declining `createTcpConnection`; `moveChat` (1.0.0) moves a chat
+  all 36, declining `createTcpConnection` and `createSearch`; `moveChat` (1.0.0) moves a chat
   between sessions only when its provider implements `TransfersChats`
 - **10** server→client requests, **15** server→client notifications, **9**
   outside a window (`client.events.WINDOWED_METHODS` names the other six)
-- **108** action types, **48** client-dispatchable
-- **351** reducer fixtures, **119** round-trips
+- **115** action types, **51** client-dispatchable
+- **368** reducer fixtures, **139** round-trips
 
 Every design proposal that fed this plan wrote 28 or ~30 commands. Only a
 *generated* parity matrix catches that, which is why `docs/parity.md` is

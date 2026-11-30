@@ -14,8 +14,8 @@ Microsoft's protocol for synchronized multi-client state over AI agent sessions.
 
 > ### ⚠️ Status: working, but pre-alpha.
 >
-> A real client can connect, create a session, and run a turn. **All ten
-> reducers pass upstream's whole 351-fixture corpus**, the v0.1 command set plus
+> A real client can connect, create a session, and run a turn. **All eleven
+> reducers pass upstream's whole 368-fixture corpus**, the v0.1 command set plus
 > `fetchTurns` is implemented, and a WebSocket transport is in place.
 > Distributed from this repository — deliberately not on PyPI. API not stable,
 > single-trust-domain only.
@@ -24,7 +24,7 @@ Microsoft's protocol for synchronized multi-client state over AI agent sessions.
 
 ## Try it
 
-The wire types and the ten reducers live in a sibling package,
+The wire types and the eleven reducers live in a sibling package,
 [`ahp-protocol`][protocol], which a client stands on too. This family
 of packages installs from GitHub, not from PyPI, and the protocol package must
 go in first — on its own, the second line fails with
@@ -223,18 +223,18 @@ with no adapter installed.
 ### Implemented
 
 Protocol **1.1.0, 1.0.0 and 0.9.0** on the wire, and **1.2.0** — upstream's
-unreleased next version, inside `^1.0.0`, whose reducers this host runs · **every channel** — root,
+unreleased next version, inside `^1.0.0`, whose reducers this host runs · **every channel but search** — root,
 session, chat, annotations, terminal, changeset, resource-watch, automation,
-automation-run and canvas, each detailed below · **all ten reducers**, gated on upstream's whole 351-fixture corpus
+automation-run and canvas, each detailed below · **all eleven reducers**, gated on upstream's whole 368-fixture corpus
 · host-global sequencing with per-channel replay budgets · a pluggable agent
 provider with an offline echo implementation · WebSocket transport behind a
 transport abstraction.
 
-All 34 commands, and none of them a stub:
+All 36 commands, and none of them a stub:
 
 `initialize` · `ping` · `subscribe` · `unsubscribe` · `reconnect` ·
 `listSessions` (paginated) · `createSession` (with `fork`) · `disposeSession` ·
-`dispatchAction` · `fetchTurns` · `createChat` · `disposeChat` ·
+`dispatchAction` · `fetchTurns` · `fetchDeferredTurns` (this host defers none) · `createChat` · `disposeChat` ·
 `moveChat` (reorder, or move to another session with the agent's consent; a chat on another agent than its session's only reorders) ·
 `resolveSessionConfig` · `sessionConfigCompletions` · `completions` ·
 `authenticate` · `createTerminal` · `disposeTerminal` · `createResourceWatch` ·
@@ -243,7 +243,9 @@ All 34 commands, and none of them a stub:
 `resourceDelete` · `resourceMove` · `resourceCopy` ·
 `listAutomationTriggerDefinitions` · `runAutomation` · `fetchAutomationRuns` ·
 `createTcpConnection` (experimental, and declined: answered `PermissionDenied`,
-since this host never advertises `tcpConnections`)
+since this host never advertises `tcpConnections`) ·
+`createSearch` (experimental, and declined the same way: `search` is never
+advertised)
 
 A provider can also **stop and wait for a human** — elicitation, tool-call
 confirmation, and handing a tool to a client to execute — all on one primitive
@@ -898,10 +900,10 @@ a separate package this one depends on, so that a Python *client* can share them
 rather than fork them. Its conformance gates are listed here because they are
 what this host stands on:
 
-- Reducers are validated against **upstream's own 351-fixture corpus**, the same
+- Reducers are validated against **upstream's own 368-fixture corpus**, the same
   artifact the Rust, Go, Kotlin and Swift clients are gated on, consumed
-  unmodified. All 351, not a subset.
-- Wire types are validated against upstream's 119-fixture round-trip corpus.
+  unmodified. All 368, not a subset.
+- Wire types are validated against upstream's 139-fixture round-trip corpus.
 - **The corpus's own blind spot is covered separately.** Its comparator drops
   `null`-valued keys on both sides, so it cannot express the difference between
   an absent key and an explicit `null` — the single most common porting defect
