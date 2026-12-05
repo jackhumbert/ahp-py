@@ -25,6 +25,7 @@ from ahp_host.provider.echo import EchoProvider
 from ahp_protocol import Transport, memory_pair
 from ahp_protocol.channels import AUTOMATIONS_URI
 
+from ahp_gateway.core.gateway import _common_capabilities
 from ahp_gateway.registry import NodeRecord, Principal
 from tests.fleet import DEV, Fleet, HostConnector, everyone_is_a_dev
 
@@ -443,6 +444,38 @@ async def test_validation_goes_where_the_create_or_update_would(tmp_path: Path) 
         await raw.shutdown()
     finally:
         await fleet.aclose()
+
+
+async def test_one_time_targets_and_customizations_reach_the_surface(tmp_path: Path) -> None:
+    """The 1.2.0 (unreleased) options every machine here offers are advertised
+    through the gateway, not dropped."""
+    fleet = _fleet(tmp_path, "mac", "box")
+    try:
+        raw, handshake = await _connect(fleet)
+        automations = handshake["automations"]
+        assert automations["oneTime"] == {}
+        assert automations["customizations"] == {}
+        assert automations["targets"] == {"previousSession": {}, "chat": {}}
+        await raw.shutdown()
+    finally:
+        await fleet.aclose()
+
+
+def test_an_option_one_machine_lacks_is_not_promised() -> None:
+    full: dict[str, Any] = {
+        "oneTime": {},
+        "customizations": {},
+        "targets": {"previousSession": {}, "chat": {}},
+        "validate": {},
+    }
+    assert _common_capabilities([full, {**full, "targets": {"chat": {}}}])["targets"] == {
+        "chat": {}
+    }
+    assert _common_capabilities([full, {**full, "targets": {}}])["targets"] == {}
+    sparse = _common_capabilities([full, {"create": {}}])
+    for key in ("oneTime", "customizations", "targets", "validate"):
+        assert key not in sparse
+    assert _common_capabilities([full]) == full
 
 
 async def test_validation_is_refused_where_no_machine_could_save_it(tmp_path: Path) -> None:

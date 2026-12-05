@@ -1958,14 +1958,23 @@ def _meta_of(handshake: Mapping[str, Any]) -> Mapping[str, Any]:
 def _common_capabilities(capabilities: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """`AutomationCapabilities` every hosting node offers.
 
-    A presence capability (`create`, `schedules`, `runCancellation`, `validate`) only if
-    all have it; the history limit is the smallest; a schedule interval floor
-    the largest - the promise every node can keep.
+    A presence capability (`create`, `schedules`, `oneTime`, `runCancellation`,
+    `customizations`, `validate`) only if all have it; `targets` only if all have
+    it, holding the run targets all of them offer; the history limit is the
+    smallest; a schedule interval floor the largest - the promise every node can
+    keep.
     """
     merged: dict[str, Any] = {}
-    for key in ("create", "runCancellation", "validate"):
+    for key in ("create", "oneTime", "runCancellation", "customizations", "validate"):
         if all(isinstance(each.get(key), Mapping) for each in capabilities):
             merged[key] = {}
+    if all(isinstance(each.get("targets"), Mapping) for each in capabilities):
+        # `newSession` is always supported, so `{}` still says "targets may be set".
+        merged["targets"] = {
+            target: {}
+            for target in ("previousSession", "chat")
+            if all(isinstance(each["targets"].get(target), Mapping) for each in capabilities)
+        }
     if all(isinstance(each.get("schedules"), Mapping) for each in capabilities):
         floors: list[float] = [
             each["schedules"].get("minIntervalMinutes")

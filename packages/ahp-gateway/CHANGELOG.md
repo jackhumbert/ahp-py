@@ -14,6 +14,13 @@ Every release states the protocol versions it speaks.
   unknown one is `NotFound`. It counts as a read for the run access check.
 - `automations.validate` is advertised when every node that hosts automations advertises it.
 
+### Fixed — `oneTime`, `targets` and `customizations` reach the surface
+
+- `automations.oneTime` and `automations.customizations` are advertised when every node that
+  hosts automations advertises them, as `validate` is. They were dropped before.
+- `automations.targets` is advertised when every such node advertises it, holding only the run
+  targets (`previousSession`, `chat`) that all of them offer.
+
 ### Changed — search and model sources are refused (upstream `main` @ `5c4fd945`)
 
 - `createSearch` is refused with `-32009` before routing: a lone node would otherwise have
