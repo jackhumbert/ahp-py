@@ -10,6 +10,12 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Changed — the interop tests drive `@microsoft/agent-host-protocol@1.1.0`
+
+- npm published 1.1.0 on 2026-11-13. The driver now offers what upstream's client runtime
+  offers, `[PROTOCOL_VERSION]`, so the real client negotiates `1.1.0`, this host's preferred
+  version, rather than `1.0.0`.
+
 ### Added — `validateAutomation` and agent icons (upstream `main` @ `22202f65`)
 
 - `validateAutomation` runs the checks `automation/createRequested` and

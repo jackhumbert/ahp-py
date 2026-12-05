@@ -80,7 +80,7 @@ The interop tests drive two independently-built clients. The TypeScript one
 needs Node; the Python one is an import:
 
 ```bash
-npm i --no-save @microsoft/agent-host-protocol@1.0.0 ws
+npm i --no-save @microsoft/agent-host-protocol@1.1.0 ws
 pip install -e ../ahp-client
 pytest tests/interop
 ```

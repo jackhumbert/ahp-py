@@ -8,7 +8,7 @@
 // Emits one JSON object on stdout so the Python side can assert on it.
 import { AhpClient } from '@microsoft/agent-host-protocol/client'
 import { WebSocketTransport } from '@microsoft/agent-host-protocol/ws'
-import { SUPPORTED_PROTOCOL_VERSIONS, chatReducer } from '@microsoft/agent-host-protocol'
+import { PROTOCOL_VERSION, chatReducer } from '@microsoft/agent-host-protocol'
 import { WebSocket } from 'ws'
 
 globalThis.WebSocket ??= WebSocket
@@ -21,7 +21,10 @@ if (!url) {
 
 const ROOT = 'ahp-root://'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const out = { clientSupports: SUPPORTED_PROTOCOL_VERSIONS, errors: [] }
+// What upstream's own client runtime offers (`clients/typescript/src/client/
+// hosts/runtime.ts`): its development version alone, not the baseline list.
+const OFFERED = [PROTOCOL_VERSION]
+const out = { clientOffers: OFFERED, errors: [] }
 
 try {
   const transport = await WebSocketTransport.connect(url)
@@ -31,7 +34,7 @@ try {
   const clientId = 'interop-client'
   const init = await client.initialize({
     clientId,
-    protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+    protocolVersions: OFFERED,
     initialSubscriptions: [ROOT],
   })
   out.negotiatedVersion = init.protocolVersion

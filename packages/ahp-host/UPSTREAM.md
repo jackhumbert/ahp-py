@@ -26,19 +26,24 @@ be able to arrive as a patch upgrade.
 | Working revision read during research | `bd27d354b39c1b2090fbcc6db392d406b743280c` (2026-07-31) |
 | **Protocol version negotiated on the wire** | **`1.1.0`** (we offer `1.1.0, 1.0.0, 0.9.0`); a `1.2.0` offer is accepted under `^1.0.0` |
 | Conformance corpus | with the dependency, vendored there from `main` @ `22202f65` → `types/test-cases/` |
-| Reference client for interop tests | `@microsoft/agent-host-protocol@1.0.0` (npm, published 2026-10-02) |
+| Reference client for interop tests | `@microsoft/agent-host-protocol@1.1.0` (npm, published 2026-11-13) |
 
-### The interop client trails the wire version again
+### The interop client negotiates the wire version again
 
 Earlier revisions of this section recorded the interop client trailing the
-preferred wire version by a MINOR, until npm caught up with `spec/v0.7.0`, and
-then the two moving together at `1.0.0`. With `spec/v1.1.0` tagged and covered
-by the pinned tables, this host prefers **`1.1.0`**, while
-`@microsoft/agent-host-protocol@1.0.0` is still the newest npm build, so
-`tests/interop/` negotiates `1.0.0`. Upstream advertises only `1.0.0` and
-`0.9.0`; `1.1.0` leads our list because the tables cover it. `0.8.0`, `0.7.0`
-and `0.6.0` had their one release of grace after upstream 1.0.0 dropped them
-and are no longer offered: a peer that offers only those is refused with
+preferred wire version by a MINOR, until npm caught up with `spec/v0.7.0`; the
+two moving together at `1.0.0`; and then the client trailing again once
+`spec/v1.1.0` was tagged and npm still had only `1.0.0`. npm published
+`@microsoft/agent-host-protocol@1.1.0` on 2026-11-13. This host
+prefers **`1.1.0`**, so `tests/interop/` negotiates `1.1.0`.
+
+That takes the driver offering what upstream's own client runtime offers,
+`[PROTOCOL_VERSION]` (`clients/typescript/src/client/hosts/runtime.ts`). The
+package's `SUPPORTED_PROTOCOL_VERSIONS` is still `1.0.0, 0.9.0`, the released
+baselines, and a driver offering that list would negotiate `1.0.0` against any
+1.1.0 build. `1.1.0` leads our list because the tables cover it. `0.8.0`,
+`0.7.0` and `0.6.0` had their one release of grace after upstream 1.0.0 dropped
+them and are no longer offered: a peer that offers only those is refused with
 `-32005`. That includes the VS Code 1.131 build in
 `tests/integration/test_vscode_trace.py`, which offered `0.7.0` alone.
 
@@ -92,8 +97,7 @@ since) and the caret rule has every host here
 accept it. Answering "1.1.0" while reducing with 1.0.0 branches loses steering
 input, so the host absorbed the version instead. Unlike 1.0.0, it is **not**
 additive for the host: the pending-message drain had to change with the
-reducer. No npm build of the TypeScript client speaks 1.1.0 yet, so the interop
-tests still negotiate `1.0.0`.
+reducer. The interop tests drive the npm 1.1.0 build and negotiate `1.1.0`.
 
 | 1.1.0 feature | Status |
 |---|---|

@@ -312,8 +312,8 @@ the session's `creationFailed` lifecycle to `failed`, and retired
 `ContentNotFound` (`-32006` stays reserved). The `spec/v0.7.0` → `spec/v0.8.0`
 absorb changed exactly one reducer, `channels-session/reducer.ts`.
 
-npm carries `@microsoft/agent-host-protocol@1.0.0`, built from the same tag
-this pin vendors.
+npm carries `@microsoft/agent-host-protocol@1.1.0` (2026-11-13), built from
+`spec/v1.1.0`, which this pin contains.
 
 ## What is vendored, and from where
 
