@@ -152,7 +152,7 @@ def reducer_fixtures() -> Iterator[ReducerFixture]:
 
 
 def round_trip_fixtures() -> Iterator[RoundTripFixture]:
-    """The 139-fixture wire round-trip corpus."""
+    """The 143-fixture wire round-trip corpus."""
     directory = CORPUS_ROOT / "test-cases" / "round-trips"
     for path in sorted(directory.glob("*.json")):
         raw = json.loads(path.read_text(encoding="utf-8"))

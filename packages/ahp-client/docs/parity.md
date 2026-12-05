@@ -11,7 +11,7 @@ matrix is self-updating and also self-congratulatory — a wrapper that exists b
 has never been exercised shows green. Treat the ticks as *implemented*, and the
 interop suite as the evidence.
 
-## Client → server requests (34)
+## Client → server requests (35)
 
 | Method | TS client wrapper | Here | Channel |
 |---|---|---|---|
@@ -49,6 +49,7 @@ interop suite as the evidence.
 | `listAutomationTriggerDefinitions` | — | ✅ | root |
 | `runAutomation` | — | ✅ | automations |
 | `fetchAutomationRuns` | — | ✅ | automations |
+| `validateAutomation` | — | ✅ | automations |
 
 ## Client → server notifications (7)
 

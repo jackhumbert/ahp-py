@@ -893,6 +893,38 @@ _FETCH_DEFERRED_TURNS_PARAMS = ObjectSpec(
     ),
 )
 
+#: 1.2.0, unreleased. Side-effect free: the host persists nothing and starts no
+#: run. `automation` names the entry being edited and is absent for a new one.
+#: The definition is a whole `AutomationDefinition`, checked as an object only;
+#: its members are the host's to judge, which is what this command is for.
+_VALIDATE_AUTOMATION_PARAMS = ObjectSpec(
+    "ValidateAutomationParams",
+    (
+        Field("channel", True, is_string),
+        Field("definition", True, is_object),
+        Field("automation", False, is_string),
+    ),
+)
+
+#: `severity` is `@nonexhaustive` (`error` | `warning` today), so any string
+#: passes; `path` is an RFC 6901 pointer into the *returned* definition.
+_AUTOMATION_PROBLEM = ObjectSpec(
+    "AutomationProblem",
+    (
+        Field("path", False, is_string),
+        Field("message", True, ref("StringOrMarkdown")),
+        Field("severity", True, is_string),
+    ),
+)
+
+_VALIDATE_AUTOMATION_RESULT = ObjectSpec(
+    "ValidateAutomationResult",
+    (
+        Field("definition", True, is_object),
+        Field("problems", True, array_of(ref("AutomationProblem"))),
+    ),
+)
+
 _DIRECTORY_ENTRY = ObjectSpec(
     "DirectoryEntry",
     (
@@ -983,6 +1015,9 @@ SPECS: Final[dict[str, Spec]] = {
         _RECONNECT_RESULT,
         _DIRECTORY_ENTRY,
         _FETCH_DEFERRED_TURNS_PARAMS,
+        _VALIDATE_AUTOMATION_PARAMS,
+        _AUTOMATION_PROBLEM,
+        _VALIDATE_AUTOMATION_RESULT,
         _INITIALIZE_PARAMS,
         _RESOURCE_LIST_RESULT,
         _RESOURCE_READ_PARAMS,

@@ -192,6 +192,15 @@ class AgentInfo:
     #: `DescribesSession` / `SessionPublisher.customizations_changed`; the
     #: host only advertises them here. Empty means the field is omitted.
     customizations: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    #: `AgentInfo.icons` (1.2.0, unreleased) -- `Icon` wire dicts (`src`,
+    #: optional `contentType`, `sizes`, `theme`) for an agent picker. Empty
+    #: means the field is omitted.
+    icons: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    #: `AgentInfo._meta` (1.2.0, unreleased) -- implementation-defined metadata
+    #: clients MAY look for well-known keys in. It "MUST NOT contain a
+    #: credential": it is published to every client that sees the root channel.
+    #: Empty means the field is omitted.
+    meta: Mapping[str, Any] = field(default_factory=dict)
 
     def _model_wire(self, model: ModelInfo | Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(model, ModelInfo):
@@ -213,6 +222,10 @@ class AgentInfo:
             wire["protectedResources"] = [dict(r) for r in self.protected_resources]
         if self.customizations:
             wire["customizations"] = [dict(c) for c in self.customizations]
+        if self.icons:
+            wire["icons"] = [dict(i) for i in self.icons]
+        if self.meta:
+            wire["_meta"] = dict(self.meta)
         return wire
 
 

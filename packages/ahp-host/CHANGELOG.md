@@ -10,6 +10,15 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — `validateAutomation` and agent icons (upstream `main` @ `22202f65`)
+
+- `validateAutomation` runs the checks `automation/createRequested` and
+  `automation/updateRequested` would, saves nothing, and returns the definition as the host
+  would store it (a `chat` target pinned to its session) with at most one `error` problem.
+  An unknown automation, or one that is not the caller's, is `NotFound`. Advertised as
+  `automations.validate`.
+- `AgentInfo.icons` and `AgentInfo.meta` publish `AgentInfo.icons` and `AgentInfo._meta`.
+
 ### Security — a listing no longer tells what a link outside the root points at
 
 - `resourceList` gave a link its target's `type` even when the target was outside the root, so

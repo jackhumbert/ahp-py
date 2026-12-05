@@ -21,11 +21,11 @@ be able to arrive as a patch upgrade.
 | Field | Value |
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
-| Spec ref | `main`, 18 first-parent commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
-| Spec commit | `5c4fd945574cb980b34579400ad94d2edfacf9d7` |
+| Spec ref | `main`, 38 first-parent commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
+| Spec commit | `22202f65f893fd4b559e78826c5aed003db85fa7` |
 | Working revision read during research | `bd27d354b39c1b2090fbcc6db392d406b743280c` (2026-07-31) |
 | **Protocol version negotiated on the wire** | **`1.1.0`** (we offer `1.1.0, 1.0.0, 0.9.0`); a `1.2.0` offer is accepted under `^1.0.0` |
-| Conformance corpus | with the dependency, vendored there from `main` @ `5c4fd945` → `types/test-cases/` |
+| Conformance corpus | with the dependency, vendored there from `main` @ `22202f65` → `types/test-cases/` |
 | Reference client for interop tests | `@microsoft/agent-host-protocol@1.0.0` (npm, published 2026-10-02) |
 
 ### The interop client trails the wire version again
@@ -121,6 +121,8 @@ Past the tag, `main` (declaring `1.2.0`) changes these for the host:
 | Annotations resource as `ahp-annotations:/<uuid>` | Not adopted: the host keeps `<session>/annotations`, the URI VS Code reads |
 | Automation `oneTime` triggers | Advertised (`automations.oneTime`) and run: once per `runAt`, with `misfirePolicy`, across updates and restarts |
 | Automation run `target` | Advertised (`automations.targets`) and honoured: `previousSession` continues the previous run's session while it is usable, and `chat` queues each run's message in one chat, with `target.session` kept on the chat's owner |
+| `validateAutomation` | Advertised (`automations.validate`) and answered with the create/update checks: the definition as it would be stored, and at most one `error` problem with no `path`. Nothing is saved |
+| `AgentInfo.icons`, `AgentInfo._meta` | Published when the provider's `AgentInfo` sets `icons` or `meta` |
 
 ## Vendoring moved out
 

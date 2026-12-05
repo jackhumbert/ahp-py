@@ -10,6 +10,16 @@ the spec revision it targets.
 
 ## [0.2.0] - unreleased
 
+### Changed — the spec pin moves to upstream `main` @ `22202f65`
+
+- Re-pinned from `5c4fd945` to `22202f65`. Both declare spec `1.2.0`, still unreleased, so
+  `UPSTREAM_PROTOCOL_VERSION` and `DEFAULT_SUPPORTED_VERSIONS` are unchanged. No `reducer.ts`
+  changed: the 368 reducer fixtures are the same, round-trips are 139 -> 143, and all 175
+  JS-semantics cases regenerate byte-identically. See `UPSTREAM.md`.
+- Specs: `ValidateAutomationParams`, `ValidateAutomationResult` and `AutomationProblem`, for
+  the new side-effect-free `validateAutomation` command (advertised by
+  `AutomationCapabilities.validate`). `AgentInfo.icons` and `AgentInfo._meta` are wire-only.
+
 ### Changed — the spec pin moves to upstream `main` @ `5c4fd945`
 
 - Re-pinned from `e36b0a20` to `5c4fd945`. Both declare spec `1.2.0`, still unreleased, so

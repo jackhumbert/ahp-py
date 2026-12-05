@@ -14,7 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ahp_client import AhpClient
+import pytest
+from ahp_client import AhpClient, RpcError
 from ahp_client.client import ActionEvent, Subscription
 from ahp_host import ConnectionInfo, Host, LoopbackSingleUserPolicy
 from ahp_host.core import InMemoryAutomationStore
@@ -390,5 +391,73 @@ async def test_another_user_cannot_see_or_run_an_automation_through_the_gateway(
         watch.close()
         await alice.shutdown()
         await bob.shutdown()
+    finally:
+        await fleet.aclose()
+
+
+async def test_validation_goes_where_the_create_or_update_would(tmp_path: Path) -> None:
+    """`validateAutomation` (1.2.0, unreleased): a new definition to the machine
+    its folder names, an existing automation to its owner, each answered in the
+    gateway's own URIs."""
+    fleet = _fleet(tmp_path, "mac", "box")
+    try:
+        raw, handshake = await _connect(fleet)
+        assert handshake["automations"]["validate"] == {}
+        on_box = _definition(workingDirectories=["ahp-file:///box/project"])
+        fresh = await raw.request(
+            "validateAutomation", {"channel": AUTOMATIONS_URI, "definition": on_box}
+        )
+        assert fresh == {"definition": on_box, "problems": []}
+        assert _owned_by(fleet, "box") == set(), "validation saves nothing"
+
+        _, subscription = await raw.subscribe(AUTOMATIONS_URI)
+        watch = _Watch(subscription)
+        resource = "ahp-automation:/on-box"
+        raw.dispatch(
+            AUTOMATIONS_URI,
+            {"type": "automation/createRequested", "resource": resource, "definition": on_box},
+        )
+        await watch.until(lambda: bool(watch.of("automation/set")))
+        edited = await raw.request(
+            "validateAutomation",
+            {
+                "channel": AUTOMATIONS_URI,
+                "automation": resource,
+                "definition": {**on_box, "enabled": "yes"},
+            },
+        )
+        assert edited["problems"] == [
+            {"message": "definition.enabled must be a boolean", "severity": "error"}
+        ]
+        with pytest.raises(RpcError) as caught:
+            await raw.request(
+                "validateAutomation",
+                {
+                    "channel": AUTOMATIONS_URI,
+                    "automation": "ahp-automation:/nope",
+                    "definition": on_box,
+                },
+            )
+        assert caught.value.code == -32008
+        watch.close()
+        await raw.shutdown()
+    finally:
+        await fleet.aclose()
+
+
+async def test_validation_is_refused_where_no_machine_could_save_it(tmp_path: Path) -> None:
+    fleet = _fleet(tmp_path, "mac", "box", without=("box",))
+    try:
+        raw, _ = await _connect(fleet)
+        with pytest.raises(RpcError) as caught:
+            await raw.request(
+                "validateAutomation",
+                {
+                    "channel": AUTOMATIONS_URI,
+                    "definition": _definition(workingDirectories=["ahp-file:///box/project"]),
+                },
+            )
+        assert caught.value.code == -32009
+        await raw.shutdown()
     finally:
         await fleet.aclose()

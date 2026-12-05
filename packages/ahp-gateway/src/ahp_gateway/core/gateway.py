@@ -131,7 +131,7 @@ _REFUSED: Final = -32009
 
 #: Params whose value is a channel some node owns, in routing precedence.
 #: `automation` is an `ahp-automation:` URI, which is not a channel but is owned
-#: all the same: `runAutomation` and `fetchAutomationRuns` name one.
+#: all the same: `runAutomation`, `fetchAutomationRuns` and `validateAutomation` name one.
 _CHANNEL_KEYS: Final = ("channel", "resource", "session", "sessionResource", "chat", "automation")
 #: Channels every node has its own copy of, merged here rather than routed.
 _MERGED: Final = frozenset({ROOT_URI, AUTOMATIONS_URI})
@@ -155,6 +155,7 @@ _READS: Final = frozenset(
         "fetchTurns",
         "fetchDeferredTurns",
         "fetchAutomationRuns",
+        "validateAutomation",
         "resourceList",
         "resourceRead",
         "resourceResolve",
@@ -486,6 +487,10 @@ class _SurfaceConnection:
             # Before routing: a lone node would otherwise take the question
             # about a folder that names no node.
             self._refuse_client_files(params)
+        if method == "validateAutomation":
+            # 1.2.0 (unreleased): to the node the create or update it previews
+            # would go to, so its answer is that node's.
+            return await self._call(self._node_for_validation(params), method, params)
         node_id = self._route(params)
         if node_id is None and method in _SESSION_CONFIG_METHODS:
             # Asked before a folder is chosen: the default node answers, and
@@ -506,6 +511,11 @@ class _SurfaceConnection:
         if method == "moveChat":
             self._check_move(node_id, params)
         return await self._call(node_id, method, params)
+
+    def _node_for_validation(self, params: Mapping[str, Any]) -> str:
+        if "automation" in params:
+            return self._node_for_automation(params.get("automation"))
+        return self._node_for_new_automation(params.get("definition"))
 
     def _check_move(self, node_id: str, params: Mapping[str, Any]) -> None:
         """Refuse moving a chat into a session on another machine.
@@ -1584,39 +1594,44 @@ class _SurfaceConnection:
         # Unknown notifications are ignored, per the additive-change guarantee.
 
     def _node_for_automation_action(self, dispatch: Mapping[str, Any]) -> str | None:
-        """Where a catalogue action goes, or None having refused it out loud.
-
-        A new automation goes to the node its template's folder names, else
-        the one offering its provider, else the first that hosts automations -
-        exactly how a new session picks its machine, since each run is one.
-        Anything else goes to the automation's owner.
-        """
+        """Where a catalogue action goes, or None having refused it out loud."""
         action = dispatch.get("action")
         action = action if isinstance(action, Mapping) else {}
-        hosting = [node_id for node_id, node in self.nodes.items() if node.automations is not None]
-        if action.get("type") == "automation/createRequested":
-            definition = action.get("definition")
-            session = definition.get("session") if isinstance(definition, Mapping) else None
-            template = session if isinstance(session, Mapping) else {}
-            try:
-                self._refuse_client_files(template)
-                node_id = self._node_named_by_files(template)
-            except AhpError as exc:
-                self._reject(dispatch, exc.message)
-                return None
-            if node_id is None:
-                node_id = self._default_node(template.get("provider"), automations=True)
-            if node_id is None or node_id not in hosting:
-                self._reject(dispatch, "no machine that runs automations can take this one")
-                return None
-            return node_id
-        resource = action.get("resource")
-        owner = self.owners.owner_of(resource) if isinstance(resource, str) else None
-        if owner is None and len(hosting) == 1:
-            owner = hosting[0]
-        if owner is None or owner not in self.nodes:
-            self._reject(dispatch, f"no connected machine has {resource}")
+        try:
+            if action.get("type") == "automation/createRequested":
+                return self._node_for_new_automation(action.get("definition"))
+            return self._node_for_automation(action.get("resource"))
+        except AhpError as exc:
+            self._reject(dispatch, exc.message)
             return None
+
+    def _node_for_new_automation(self, definition: Any) -> str:
+        """The node a new automation goes to.
+
+        The one its template's folder names, else the one offering its
+        provider, else the first that hosts automations - exactly how a new
+        session picks its machine, since each run is one.
+        """
+        session = definition.get("session") if isinstance(definition, Mapping) else None
+        template = session if isinstance(session, Mapping) else {}
+        self._refuse_client_files(template)
+        node_id = self._node_named_by_files(template)
+        if node_id is None:
+            node_id = self._default_node(template.get("provider"), automations=True)
+        node = self.nodes.get(node_id) if node_id is not None else None
+        if node_id is None or node is None or node.automations is None:
+            raise AhpError(_REFUSED, "no machine that runs automations can take this one")
+        return node_id
+
+    def _node_for_automation(self, resource: Any) -> str:
+        """The node that owns an existing automation (`NotFound` if none does)."""
+        owner = self.owners.owner_of(resource) if isinstance(resource, str) else None
+        if owner is None:
+            hosting = [n for n, node in self.nodes.items() if node.automations is not None]
+            if len(hosting) == 1:
+                owner = hosting[0]
+        if owner is None or owner not in self.nodes:
+            raise AhpError(_NOT_FOUND, f"no connected machine has {resource}")
         return owner
 
     # ─── node -> surface ─────────────────────────────────────────────────
@@ -1943,12 +1958,12 @@ def _meta_of(handshake: Mapping[str, Any]) -> Mapping[str, Any]:
 def _common_capabilities(capabilities: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """`AutomationCapabilities` every hosting node offers.
 
-    A presence capability (`create`, `schedules`, `runCancellation`) only if
+    A presence capability (`create`, `schedules`, `runCancellation`, `validate`) only if
     all have it; the history limit is the smallest; a schedule interval floor
     the largest - the promise every node can keep.
     """
     merged: dict[str, Any] = {}
-    for key in ("create", "runCancellation"):
+    for key in ("create", "runCancellation", "validate"):
         if all(isinstance(each.get(key), Mapping) for each in capabilities):
             merged[key] = {}
     if all(isinstance(each.get("schedules"), Mapping) for each in capabilities):

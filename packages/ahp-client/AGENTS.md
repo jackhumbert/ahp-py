@@ -47,7 +47,7 @@ exceptions below; M9 (release) is not.** The suite (count it from
 `mypy --strict`, `ruff`, `ruff format` and three import-linter contracts
 green. A full turn runs against the sibling Python host. The shared layer
 ([`ahp-protocol`][protocol]) is green on 368 reducer fixtures,
-139 round-trips and the JS-semantics oracle.
+143 round-trips and the JS-semantics oracle.
 
 The two exceptions, so nobody re-discovers them: **`MultiHostStateMirror`
 (§6.3) was never built** — `hosts/` supervises one host per runtime, and an
@@ -104,15 +104,15 @@ code they justify.
 
 ## Verified surface (count from the code, never from prose)
 
-- **34** client→server requests, **7** client notifications of which this
+- **35** client→server requests, **7** client notifications of which this
   client sends **2** — the other five exist only on a windowed subscription
   (1.1.0, experimental), which it never offers. The sibling host dispatches
-  all 36, declining `createTcpConnection` and `createSearch`; `moveChat` (1.0.0) moves a chat
+  all 37, declining `createTcpConnection` and `createSearch`; `moveChat` (1.0.0) moves a chat
   between sessions only when its provider implements `TransfersChats`
 - **10** server→client requests, **15** server→client notifications, **9**
   outside a window (`client.events.WINDOWED_METHODS` names the other six)
 - **115** action types, **51** client-dispatchable
-- **368** reducer fixtures, **139** round-trips
+- **368** reducer fixtures, **143** round-trips
 
 Every design proposal that fed this plan wrote 28 or ~30 commands. Only a
 *generated* parity matrix catches that, which is why `docs/parity.md` is

@@ -52,7 +52,7 @@ stopped being a job anyone has;
 [`docs/decisions/0002-extraction.md`](docs/decisions/0002-extraction.md)
 records the extraction and carries a dated postscript on the migration.
 
-Current state: **all 368 upstream reducer fixtures, all 139 round-trip fixtures, all 22 version-negotiation cases
+Current state: **all 368 upstream reducer fixtures, all 143 round-trip fixtures, all 22 version-negotiation cases
 and the 175-case JS-semantics oracle pass.** `mypy --strict`, `ruff`,
 `ruff format` and `lint-imports` are all green and all four are gates.
 

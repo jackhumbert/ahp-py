@@ -3323,6 +3323,8 @@ class Host:
             return await self._run_automation(connection, params)
         if method == "fetchAutomationRuns":
             return await self._fetch_automation_runs(connection, params)
+        if method == "validateAutomation":
+            return self._validate_automation(connection, params)
         raise errors.method_not_found(method)
 
     async def _handle_notification(
@@ -3445,6 +3447,10 @@ class Host:
                 # the previous run's session or send to one chat.
                 "oneTime": {},
                 "targets": {"previousSession": {}, "chat": {}},
+                # 1.2.0 (unreleased): `validateAutomation` runs the checks
+                # `automation/createRequested` and `automation/updateRequested`
+                # would, and saves nothing (`_validate_automation`).
+                "validate": {},
                 # 1.0.0: the host captures the template's client plugins when
                 # a definition is saved (`plugin_copies.py`).
                 "customizations": {},
@@ -10927,6 +10933,58 @@ class Host:
             # exist is the owner's to know.
             raise errors.AhpError(-32008, f"No such automation: {resource}")
         return record
+
+    def _validate_automation(
+        self, connection: Connection, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """`validateAutomation` (1.2.0, unreleased): what a create or update
+        would make of *definition*, without saving it or starting a run.
+
+        The same checks as `_validate_automation_action`, so a definition that
+        comes back without an `error` is accepted unless state moves in between.
+        Those checks stop at the first problem and name no field, so there is at
+        most one problem and it has no `path`. The returned definition is what
+        the host would store: a `chat` target's `session` pinned to the chat's
+        owner.
+        """
+        self._require_automations()
+        channel = params.get("channel")
+        if not isinstance(channel, str) or canonical_channel(channel) != AUTOMATIONS_URI:
+            raise errors.invalid_params(f"validateAutomation belongs on {AUTOMATIONS_URI}")
+        definition = params.get("definition")
+        if not isinstance(definition, Mapping):
+            raise errors.invalid_params("definition is required")
+        resource = params.get("automation")
+        if resource is None:
+            if not self.policy.may_see_channel(connection.info, AUTOMATIONS_URI):
+                raise errors.AhpError(-32009, "Not permitted to validate automations")
+            principal = self._principal_of(connection)
+            if self._names_principals() and principal is None:
+                # A create from this connection would be refused the same way.
+                rejection: str | None = "rejected by policy"
+            else:
+                # No resource is claimed yet, so a folder is asked about for the
+                # catalogue itself; the create asks again for the real URI.
+                rejection = definition_rejection(
+                    definition, self.providers
+                ) or self._template_directories_rejection(connection, AUTOMATIONS_URI, definition)
+        else:
+            # `NotFound` for an unknown automation, and for one that is not
+            # the caller's: which URIs exist is the owner's to know.
+            record = self._automation_named(connection, params, "validate")
+            resource = record.resource
+            principal = record.principal
+            rejection = definition_rejection(definition, self.providers)
+            if rejection is None and definition.get("session") != record.definition.get("session"):
+                rejection = self._template_directories_rejection(connection, resource, definition)
+            if rejection is None and definition.get("target") != record.definition.get("target"):
+                rejection = self._chat_target_rejection(connection, definition, principal)
+        if resource is None and rejection is None:
+            rejection = self._chat_target_rejection(connection, definition, principal)
+        normalized = copy.deepcopy(dict(definition))
+        self._pin_chat_target(normalized)
+        problems = [] if rejection is None else [{"message": rejection, "severity": "error"}]
+        return {"definition": normalized, "problems": problems}
 
     async def _run_automation(
         self, connection: Connection, params: Mapping[str, Any]

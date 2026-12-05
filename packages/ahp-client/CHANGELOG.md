@@ -6,6 +6,11 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `validate_automation` (upstream `main` @ `22202f65`)
+
+- A wrapper for the new `validateAutomation` command, which makes 35. It goes out on
+  `ahp-automations://` like `run_automation`.
+
 ### Fixed — a cancellation is no longer lost while connecting
 
 - Cancelling a task just before its `connect()` returned could be swallowed, and the task then

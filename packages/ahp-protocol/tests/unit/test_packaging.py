@@ -57,7 +57,7 @@ def test_wheel_ships_the_round_trip_corpus(wheel: zipfile.ZipFile) -> None:
         if n.startswith("ahp_protocol/conformance/_upstream/test-cases/round-trips/")
         and n.endswith(".json")
     ]
-    assert len(fixtures) == 139
+    assert len(fixtures) == 143
 
 
 def test_wheel_ships_the_pin_and_the_schemas(wheel: zipfile.ZipFile) -> None:

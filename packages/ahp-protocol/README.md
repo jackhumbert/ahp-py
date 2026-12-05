@@ -13,7 +13,7 @@ wheel**.
 > ### ⚠️ Status: pre-alpha.
 >
 > Extracted from [`ahp-host`][server], whose reducers this is. All
-> **368** upstream reducer fixtures, all **139** round-trip fixtures, all
+> **368** upstream reducer fixtures, all **143** round-trip fixtures, all
 > **22** version-negotiation cases and the 175-case JS-semantics oracle pass.
 > Distributed from this repository — deliberately not on PyPI — and the API is
 > not stable.
@@ -278,7 +278,7 @@ value is that other implementations can trust it.
 - **All 368 upstream reducer fixtures**, consumed unmodified — the same artifact
   the Rust, Go, Kotlin and Swift clients are gated on. All 368, not a subset.
 - **All 22 version-negotiation cases**, against upstream's own baselines.
-- **All 139 round-trip fixtures**, plus `encode(decode(x)) == x` over the whole
+- **All 143 round-trip fixtures**, plus `encode(decode(x)) == x` over the whole
   reducer corpus.
 - **The corpus's own blind spot, covered separately.** Its comparator drops
   `null`-valued keys on both sides, so it cannot express the difference between

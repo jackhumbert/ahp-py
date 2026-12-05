@@ -66,7 +66,9 @@ ROOT_SCOPED: Final[frozenset[str]] = frozenset(
 
 #: Declared ``channel: 'ahp-automations://'`` upstream (0.9.0): scoped to the
 #: automation catalogue, and forced to it exactly as the root set is to root.
-AUTOMATIONS_SCOPED: Final[frozenset[str]] = frozenset({"runAutomation", "fetchAutomationRuns"})
+AUTOMATIONS_SCOPED: Final[frozenset[str]] = frozenset(
+    {"runAutomation", "fetchAutomationRuns", "validateAutomation"}
+)
 
 #: Carry a caller-chosen URI. `completions` is here, and that is the point.
 CALLER_SCOPED: Final[frozenset[str]] = frozenset(
@@ -88,7 +90,7 @@ CALLER_SCOPED: Final[frozenset[str]] = frozenset(
     }
 )
 
-#: Every client→server request. 34 of them; `unsubscribe` and `dispatchAction`
+#: Every client→server request. 35 of them; `unsubscribe` and `dispatchAction`
 #: are notifications and live on the client itself.
 COMMANDS: Final[frozenset[str]] = ROOT_SCOPED | AUTOMATIONS_SCOPED | CALLER_SCOPED
 
@@ -104,9 +106,9 @@ def _omit_none(params: Mapping[str, Any]) -> JsonObject:
 
 
 class CommandsMixin:
-    """30 wrappers, mixed into :class:`~ahp_client.client.AhpClient`.
+    """31 wrappers, mixed into :class:`~ahp_client.client.AhpClient`.
 
-    The other four of the 34 commands -- `initialize`, `ping`, `reconnect`,
+    The other four of the 35 commands -- `initialize`, `ping`, `reconnect`,
     `subscribe` -- are connection machinery and live on `AhpClient` itself.
     Kept in its own module so the command surface can be read, counted and
     tested without wading through that machinery.
@@ -495,4 +497,23 @@ class CommandsMixin:
             "fetchAutomationRuns",
             AUTOMATIONS_URI,
             {"automation": automation, "cursor": cursor, **extra},
+        )
+
+    async def validate_automation(
+        self, definition: Mapping[str, Any], automation: str | None = None
+    ) -> JsonObject:
+        """Check a whole prospective definition without saving it (1.2.0, unreleased).
+
+        *automation* is the ``ahp-automation:`` entry being edited; omit it for
+        a new one. The result's ``definition`` is what the host would store and
+        ``problems`` what it objects to, each with a ``severity`` (``error``
+        blocks saving, ``warning`` does not) and an optional JSON Pointer
+        ``path`` into that returned definition. Only for a host that advertises
+        ``automations.validate``; as with `create_search` that is not checked
+        here, because a host without it refuses the command anyway.
+        """
+        return await self._scoped(
+            "validateAutomation",
+            AUTOMATIONS_URI,
+            {"definition": dict(definition), "automation": automation},
         )

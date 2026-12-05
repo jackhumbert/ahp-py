@@ -6,6 +6,14 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `validateAutomation` is routed (upstream `main` @ `22202f65`)
+
+- A new definition goes to the node its create would: the template's folder, else the node
+  offering its provider, else the first that hosts automations. A folder on a node without
+  automations is refused with `-32009`. An existing `automation` goes to its owner, and an
+  unknown one is `NotFound`. It counts as a read for the run access check.
+- `automations.validate` is advertised when every node that hosts automations advertises it.
+
 ### Changed — search and model sources are refused (upstream `main` @ `5c4fd945`)
 
 - `createSearch` is refused with `-32009` before routing: a lone node would otherwise have

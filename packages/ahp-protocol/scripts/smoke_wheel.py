@@ -94,10 +94,10 @@ try:
         fail("368 reducer fixtures", f"found {len(reducers)}")
     else:
         check("368 reducer fixtures")
-    if len(trips) != 139:
-        fail("139 round-trip fixtures", f"found {len(trips)}")
+    if len(trips) != 143:
+        fail("143 round-trip fixtures", f"found {len(trips)}")
     else:
-        check("139 round-trip fixtures")
+        check("143 round-trip fixtures")
 
     spec = pin().get("specRef")
     check(f"PIN.json readable (spec {spec})")

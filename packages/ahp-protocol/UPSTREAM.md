@@ -18,8 +18,8 @@ suite, so a dependency bump that moves the spec under it fails loudly.
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
 | Spec ref | `main` — past `spec/v1.1.0`; upstream's tree declares `1.2.0`, unreleased |
-| Spec commit | `5c4fd945574cb980b34579400ad94d2edfacf9d7` |
-| Conformance corpus vendored from | `main` @ `5c4fd945` → `types/test-cases/` |
+| Spec commit | `22202f65f893fd4b559e78826c5aed003db85fa7` |
+| Conformance corpus vendored from | `main` @ `22202f65` → `types/test-cases/` |
 | `UPSTREAM_PROTOCOL_VERSION` | `1.2.0` — upstream's development version at that commit |
 | `UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS` | `1.0.0, 0.9.0` — what *upstream* declares (unchanged by the 1.1.0 release) |
 | `DEFAULT_SUPPORTED_VERSIONS` | `1.1.0, 1.0.0, 0.9.0` — what a peer built on this pin can honestly speak |
@@ -57,12 +57,37 @@ to be on it. Either way the archive is cut from the **commit**.
 moved `main` to `1.2.0`. The reasoning above holds one version up: upstream's
 TypeScript client built from `main` now offers `1.2.0`, so this pin stays on
 `main`, which contains the whole of `spec/v1.1.0` (every `reducer.ts` was
-diffed from `c301d494` through the tag to `5c4fd945`). The automations work in
+diffed from `c301d494` through the tag to `5c4fd945`, and none changed from there to `22202f65`). The automations work in
 #603 and #604 is on `main` only.
 
-For the record, as of **2026-11-30**: `spec/v1.1.0` is still the newest spec tag,
-and the pinned commit is upstream `main`'s head, 18 first-parent commits past it.
-The change notes since the tag are in `docs/.changes/`.
+For the record, as of **2026-12-05**: `spec/v1.1.0` is still the newest spec tag,
+and the pinned commit is upstream `main`'s head (2026-12-03), 38 first-parent
+commits past it. The change notes since the tag are in `docs/.changes/`.
+
+The `main` @ `5c4fd945` → `main` @ `22202f65` absorb (2026-12-05). Twenty
+first-parent commits, most of them Rust, Go, TypeScript, Swift and .NET client
+fixes that touch nothing here. **No `reducer.ts` changed**, so the 368 reducer
+fixtures are unchanged and all 175 JS-semantics cases regenerate byte-identically.
+Round-trips 139 → 143 (upstream numbered two of them `119`).
+`UPSTREAM_PROTOCOL_VERSION` and `DEFAULT_SUPPORTED_VERSIONS` do not move.
+
+- **`validateAutomation`** (#577, #748): a side-effect-free check of a whole
+  prospective `AutomationDefinition` on `ahp-automations://`, with an optional
+  `automation` naming the entry being edited (`NotFound` if it does not exist).
+  The result is the definition as the host would store it plus `problems`, each
+  a `StringOrMarkdown` message, a `@nonexhaustive` severity (`error` |
+  `warning`) and an optional RFC 6901 `path` into the *returned* definition.
+  Hosts SHOULD run the checks they run for `automation/createRequested` and
+  `automation/updateRequested`. Advertised by `AutomationCapabilities.validate`
+  (`{}`).
+- **`AgentInfo.icons` and `AgentInfo._meta`** (#636): wire only.
+  `root/agentsChanged` replaces the agent list whole, so the reducer keeps them.
+  `_meta` MUST NOT carry a credential.
+- **`isClientDispatchable` and `softAssertNever`** (spec reducer-helpers guards):
+  an own-property check, and no throw on a circular payload. Neither is ported:
+  `IS_CLIENT_DISPATCHABLE` is a dict, which has no inherited keys, and every gate
+  here checks that the action type is a string before the lookup.
+
 
 The `main` @ `e36b0a20` → `main` @ `5c4fd945` absorb (2026-11-30). Eight
 first-parent commits. Two existing `reducer.ts` files changed (`chat` and `root`)
@@ -299,7 +324,7 @@ mapped into the wheel at `ahp_protocol/conformance/_upstream/` by hatch's
 | Vendored | Source | Why not fetched at runtime |
 |---|---|---|
 | `types/test-cases/reducers/**` (368 fixtures) | git repository only | not published as a release asset |
-| `types/test-cases/round-trips/**` (139 fixtures) | git repository only | same |
+| `types/test-cases/round-trips/**` (143 fixtures) | git repository only | same |
 | `types/test-cases/version-negotiation.json` (22 cases) | git repository only | same |
 | `schema/*.schema.json` (5 files) | release asset **or** git repository | asset exists, but must match the pinned commit |
 | `ts/` — `registry.ts`, `action-origin.generated.ts`, `actions.ts`, `errors.ts`, `session-state.ts` | git repository only | the codegen inputs for `_generated.py` |

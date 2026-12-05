@@ -51,12 +51,12 @@ def test_every_upstream_command_has_a_wrapper() -> None:
     )
 
 
-def test_there_are_thirty_four_of_them() -> None:
+def test_there_are_thirty_five_of_them() -> None:
     """Pinned because every prose description of this protocol gets it wrong.
     1.1.0 added `createTcpConnection`, and six notifications that exist only on
     a windowed subscription -- five of them in the client's direction too. 1.2.0
-    (unreleased) adds `fetchDeferredTurns` and `createSearch`."""
-    assert len(COMMANDS) == 34
+    (unreleased) adds `fetchDeferredTurns`, `createSearch` and `validateAutomation`."""
+    assert len(COMMANDS) == 35
     assert len(_map_entries("ClientNotificationMap")) == 7
     assert len(_map_entries("ServerCommandMap")) == 10
     assert len(_map_entries("ServerNotificationMap")) == 15

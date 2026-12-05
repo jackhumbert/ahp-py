@@ -182,6 +182,27 @@ async def test_the_1_2_commands_go_out_on_the_callers_channel() -> None:
     await host.stop()
 
 
+async def test_validate_automation_goes_out_on_the_catalogue() -> None:
+    """Automations-scoped, and an absent `automation` (a new one) is omitted."""
+    host = _session_host()
+    await host.start()
+    async with connect(transport=host.transport()) as client:
+        definition = {"title": "t", "enabled": True, "triggers": []}
+        with contextlib.suppress(AhpClientError):
+            await client.protocol.validate_automation(definition)
+        with contextlib.suppress(AhpClientError):
+            await client.protocol.validate_automation(definition, "ahp-automation:/a")
+        assert _sent(host, "validateAutomation") == [
+            {"channel": "ahp-automations://", "definition": definition},
+            {
+                "channel": "ahp-automations://",
+                "definition": definition,
+                "automation": "ahp-automation:/a",
+            },
+        ]
+    await host.stop()
+
+
 async def test_create_chat_carries_the_optional_fields_it_is_given() -> None:
     # `workingDirectories` needs its own advertisement: "A client MUST NOT
     # supply this field unless the agent advertises

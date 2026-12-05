@@ -72,6 +72,23 @@ def test_customizations_are_published_on_agent_info() -> None:
     assert "customizations" not in bare.to_wire()
 
 
+def test_icons_and_meta_are_published_on_agent_info() -> None:
+    """`AgentInfo.icons` and `AgentInfo._meta` (1.2.0, unreleased)."""
+    icon = {"src": "https://example.com/x.png", "contentType": "image/png", "theme": "dark"}
+    wire = AgentInfo(
+        provider="x",
+        display_name="X",
+        description="",
+        icons=(icon,),
+        meta={"example.com/badge": "beta"},
+    ).to_wire()
+    assert wire["icons"] == [icon]
+    assert wire["_meta"] == {"example.com/badge": "beta"}
+    bare = AgentInfo(provider="x", display_name="X", description="").to_wire()
+    assert "icons" not in bare
+    assert "_meta" not in bare
+
+
 def test_the_protocol_is_feature_detected() -> None:
     assert isinstance(LateModels(), UpdatesAgentInfo)
     assert not isinstance(EchoProvider(), UpdatesAgentInfo)

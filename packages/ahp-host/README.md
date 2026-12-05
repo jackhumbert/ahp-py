@@ -242,6 +242,7 @@ All 36 commands, and none of them a stub:
 `resourceList` · `resourceRequest` · `resourceWrite` · `resourceMkdir` ·
 `resourceDelete` · `resourceMove` · `resourceCopy` ·
 `listAutomationTriggerDefinitions` · `runAutomation` · `fetchAutomationRuns` ·
+`validateAutomation` ·
 `createTcpConnection` (experimental, and declined: answered `PermissionDenied`,
 since this host never advertises `tcpConnections`) ·
 `createSearch` (experimental, and declined the same way: `search` is never
@@ -409,6 +410,10 @@ in flight when the host stopped comes back `failed`, not forever `running`.
 are validated before they are saved, with the refusal echoed as
 `rejectionReason`: an unparseable cron field, an unknown zone, a duplicate
 trigger id, a message whose origin is not `automation`, an unknown provider.
+`validateAutomation` (advertised as `automations.validate`) runs the same
+checks without saving anything, for an editor to show before it saves: it
+returns the definition as the host would store it and at most one `error`
+problem, with no `path`, since the checks stop at the first refusal.
 **Event triggers are refused** — their types are host-defined, and this host
 defines none, so `listAutomationTriggerDefinitions` answers an empty list.
 **One-time triggers** (`kind: "oneTime"`, advertised as `automations.oneTime`)
