@@ -131,6 +131,11 @@ note read only its overview page. [@mcp2026tasks; @mcp2026changelog]
   retry: bears on [#mrtr](#mrtr).
 - Installed `mcp` 2.2.0 seals `requestState` with AES-GCM bound to the principal (`mcp/server/request_state.py`): bears
   on [#mrtr](#mrtr).
+- Commit `0bdd57c` (2026-12-06) brings ahp-mcp in line: a foreign `resource` is refused with `invalid_target`, `iss`
+  is on every authorization response and matches the AS metadata `issuer` and `authorization_servers` exactly, and
+  CIMD client IDs are accepted alongside DCR. `packages/ahp-mcp/tests/test_auth_spec.py` covers each: bears on
+  [#audience-binding](#audience-binding), [#issuer-identification](#issuer-identification),
+  [#client-registration](#client-registration).
 
 ## Implications
 
@@ -169,3 +174,5 @@ note read only its overview page. [@mcp2026tasks; @mcp2026changelog]
   pages, the 2026-07-28 elicitation and multi round-trip pages, the tasks extension overview, RFC 8707, 9728, 8414, 9207
   and 7591; compared with `ahp-mcp` sources and installed `mcp` 2.2.0; did not read individual SEP texts or the tasks
   extension repository).
+- 2026-12-06: Project evidence records ahp-mcp now complying with #audience-binding, #issuer-identification and
+  #client-registration (no new search).
