@@ -23,5 +23,5 @@ Scope, threat model and what is logged are per package:
 - [`ahp-protocol`](packages/ahp-protocol/SECURITY.md): the wire types and
   reducers, which parse whatever a peer sends.
 
-`ahp-gateway` is pre-alpha and has no policy of its own yet; report against it
-the same way.
+- [`ahp-gateway`](packages/ahp-gateway/SECURITY.md): the gateway's trust
+  boundaries, per-principal admission and isolation. It is pre-alpha.

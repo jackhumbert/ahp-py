@@ -157,6 +157,10 @@ ruff check . && ruff format --check .
 lint-imports
 ```
 
+## Security
+
+The threat model and how to report a vulnerability are in [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT - see [LICENSE](LICENSE).
