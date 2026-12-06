@@ -41,3 +41,4 @@ Anything an agent needs to know about the local setup lives in
 `AGENTS.local.md`, gitignored by `*.local.*`. Read it if it exists; never copy
 from it into a tracked file.
 
+Before designing against an external specification or protocol, read the relevant note in [`research/`](research/README.md).

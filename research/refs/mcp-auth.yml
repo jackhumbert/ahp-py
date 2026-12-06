@@ -1,0 +1,126 @@
+- key: mcp2026changelog
+  title: "Key Changes (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/changelog
+  verified: 2026-12-06
+- key: mcp2025changelog
+  title: "Key Changes (Model Context Protocol specification 2025-11-25)"
+  authors: [Model Context Protocol maintainers]
+  year: 2025
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2025-11-25/changelog
+  verified: 2026-12-06
+- key: mcpdraftchangelog
+  title: "Changelog (Model Context Protocol draft specification)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/draft/changelog
+  verified: 2026-12-06
+- key: mcp2026versioning
+  title: "Versioning (Model Context Protocol)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/versioning
+  verified: 2026-12-06
+- key: mcp2025authorization
+  title: "Authorization (Model Context Protocol specification 2025-06-18)"
+  authors: [Model Context Protocol maintainers]
+  year: 2025
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization
+  verified: 2026-12-06
+- key: mcp2026authorization
+  title: "Authorization (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
+  verified: 2026-12-06
+- key: mcp2026registration
+  title: "Client Registration (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration
+  verified: 2026-12-06
+- key: mcp2026security
+  title: "Authorization Security Considerations (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations
+  verified: 2026-12-06
+- key: mcp2026discovery
+  title: "Authorization Server Discovery (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery
+  verified: 2026-12-06
+- key: mcp2026elicitation
+  title: "Elicitation (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation
+  verified: 2026-12-06
+- key: mcp2026mrtr
+  title: "Multi Round-Trip Requests (Model Context Protocol specification 2026-07-28)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: standard
+  url: https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr
+  verified: 2026-12-06
+- key: mcp2026tasks
+  title: "Tasks (Model Context Protocol extension)"
+  authors: [Model Context Protocol maintainers]
+  year: 2026
+  kind: docs
+  url: https://modelcontextprotocol.io/extensions/tasks/overview
+  verified: 2026-12-06
+- key: campbell2020resource
+  title: "RFC 8707: Resource Indicators for OAuth 2.0"
+  authors: [B. Campbell, J. Bradley, H. Tschofenig]
+  year: 2020
+  kind: standard
+  url: https://www.rfc-editor.org/rfc/rfc8707.html
+  verified: 2026-12-06
+- key: jones2025protected
+  title: "RFC 9728: OAuth 2.0 Protected Resource Metadata"
+  authors: [M. B. Jones, P. Hunt, A. Parecki]
+  year: 2025
+  kind: standard
+  url: https://www.rfc-editor.org/rfc/rfc9728.html
+  verified: 2026-12-06
+- key: jones2018metadata
+  title: "RFC 8414: OAuth 2.0 Authorization Server Metadata"
+  authors: [M. Jones, N. Sakimura, J. Bradley]
+  year: 2018
+  kind: standard
+  url: https://www.rfc-editor.org/rfc/rfc8414.html
+  verified: 2026-12-06
+- key: meyer2022issuer
+  title: "RFC 9207: OAuth 2.0 Authorization Server Issuer Identification"
+  authors: [K. Meyer zu Selhausen, D. Fett]
+  year: 2022
+  kind: standard
+  url: https://www.rfc-editor.org/rfc/rfc9207.html
+  verified: 2026-12-06
+- key: richer2015dynamic
+  title: "RFC 7591: OAuth 2.0 Dynamic Client Registration Protocol"
+  authors: [J. Richer, M. Jones, J. Bradley, M. Machulak, P. Hunt]
+  year: 2015
+  kind: standard
+  url: https://www.rfc-editor.org/rfc/rfc7591.html
+  verified: 2026-12-06
+- key: ietf2026cimd
+  title: "draft-ietf-oauth-client-id-metadata-document-03"
+  authors: [IETF OAuth Working Group]
+  year: 2026
+  kind: standard
+  url: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03
+  verified: 2026-12-06
