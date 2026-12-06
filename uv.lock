@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -285,6 +285,7 @@ source = { editable = "packages/ahp-mcp" }
 dependencies = [
     { name = "ahp-client", extra = ["ws"] },
     { name = "ahp-protocol" },
+    { name = "httpx" },
     { name = "mcp" },
 ]
 
@@ -304,6 +305,7 @@ dev = [
 requires-dist = [
     { name = "ahp-client", extras = ["ws"], editable = "packages/ahp-client" },
     { name = "ahp-protocol", editable = "packages/ahp-protocol" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "mcp", specifier = ">=2.2,<3" },
 ]
 
