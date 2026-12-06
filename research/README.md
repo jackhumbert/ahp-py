@@ -12,3 +12,4 @@ The format every note follows is [STANDARD.md](standard/STANDARD.md).
 | Note | Covers |
 | --- | --- |
 | [mcp-auth.md](mcp-auth.md) | MCP authorization and elicitation after 2025-06-18: client registration (CIMD vs DCR), resource indicators and audience checks, protected resource metadata, issuer identification, form vs URL elicitation, multi round-trip requests, tasks; what `ahp-mcp` must or should change |
+| [ahp-session-sharing.md](ahp-session-sharing.md) | Watch note: session ownership, sharing and view/drive grants in AHP upstream (none found), principal and read-only hooks, MCP and ACP prior art; compatibility constraints for ahp-py's local grants |

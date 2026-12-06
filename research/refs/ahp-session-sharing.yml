@@ -1,0 +1,70 @@
+- key: ahp2026acp
+  title: "Relationship between ACP and AHP (microsoft/agent-host-protocol issue 282)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/issues/282
+  verified: 2026-12-06
+- key: ahp2026activeclientmeta
+  title: "Add optional _meta metadata to SessionActiveClient (microsoft/agent-host-protocol pull 418)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/pull/418
+  verified: 2026-12-06
+- key: ahp2026hostauth
+  title: "Reconsider host-level agent auth state (microsoft/agent-host-protocol issue 153)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/issues/153
+  verified: 2026-12-06
+- key: ahp2026community
+  title: "Community discussions and ideas for extending AHP (microsoft/agent-host-protocol issue 537)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/issues/537
+  verified: 2026-12-06
+- key: ahp2026modelsource
+  title: "Model Source Registry (AHP proposal)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/blob/main/docs/proposals/model-source-registry.md
+  verified: 2026-12-06
+- key: ahp2026acpguide
+  title: "AHP and the Agent Client Protocol (AHP guide)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/blob/main/docs/guide/ahp-and-acp.md
+  verified: 2026-12-06
+- key: ahp2026changelog
+  title: "Changelog - Agent Host Protocol (Spec)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: docs
+  url: https://github.com/microsoft/agent-host-protocol/blob/main/CHANGELOG.md
+  verified: 2026-12-06
+- key: ahp2026transport
+  title: "Transport (AHP specification)"
+  authors: [microsoft/agent-host-protocol contributors]
+  year: 2026
+  kind: standard
+  url: https://github.com/microsoft/agent-host-protocol/blob/main/docs/specification/transport.md
+  verified: 2026-12-06
+- key: mcp2025isolation
+  title: "Clarification on Session Isolation and Multi-User Safety in MCP Servers (modelcontextprotocol issue 1087)"
+  authors: [modelcontextprotocol contributors]
+  year: 2025
+  kind: docs
+  url: https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1087
+  verified: 2026-12-06
+- key: mcp2025sessionbinding
+  title: "SEP-1299: Server-Side Authorization Management with Client Session Binding (modelcontextprotocol issue 1299)"
+  authors: [modelcontextprotocol contributors]
+  year: 2025
+  kind: docs
+  url: https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1299
+  verified: 2026-12-06
