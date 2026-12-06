@@ -546,6 +546,14 @@ def _public_address(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
+async def _resolve(host: str, port: int) -> list[str]:
+    """Every address a name resolves to (a seam: tests replace it, not the loop)."""
+    infos = await asyncio.get_running_loop().getaddrinfo(
+        host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
+    )
+    return [str(info[4][0]) for info in infos]
+
+
 async def fetch_client_metadata(url: str) -> bytes:
     """Fetch a client metadata document without being a way into the network.
 
@@ -563,10 +571,7 @@ async def fetch_client_metadata(url: str) -> bytes:
         # One deadline for the whole fetch: a timeout per operation lets a host
         # that sends a byte every few seconds hold it open for hours.
         async with asyncio.timeout(CIMD_TIMEOUT):
-            infos = await asyncio.get_running_loop().getaddrinfo(
-                host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
-            )
-            addresses = [str(info[4][0]) for info in infos]
+            addresses = await _resolve(host, port)
             if not addresses or not all(_public_address(a) for a in addresses):
                 raise ValueError(f"{host} does not resolve to a public address")
             address = f"[{addresses[0]}]" if ":" in addresses[0] else addresses[0]

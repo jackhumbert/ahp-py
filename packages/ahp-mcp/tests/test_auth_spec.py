@@ -428,13 +428,10 @@ async def test_dynamic_registration_still_works_beside_documents(tmp_path: Path)
 async def test_the_default_fetch_cuts_off_a_large_document(monkeypatch: pytest.MonkeyPatch) -> None:
     # The address check passes for a documentation address; the request is served
     # by a transport that answers with too much.
-    async def public(*_: Any, **__: Any) -> list[Any]:
-        return [(2, 1, 6, "", ("93.184.216.34", 443))]
+    async def public(*_: Any, **__: Any) -> list[str]:
+        return ["93.184.216.34"]
 
-    class Loop:
-        getaddrinfo = staticmethod(public)
-
-    monkeypatch.setattr("ahp_mcp.auth.asyncio.get_running_loop", lambda: Loop())
+    monkeypatch.setattr("ahp_mcp.auth._resolve", public)
     real = httpx.AsyncClient
 
     def client(**options: Any) -> httpx.AsyncClient:
@@ -449,13 +446,10 @@ async def test_the_default_fetch_cuts_off_a_large_document(monkeypatch: pytest.M
 async def test_the_default_fetch_asks_the_checked_address_and_refuses_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def public(*_: Any, **__: Any) -> list[Any]:
-        return [(2, 1, 6, "", ("93.184.216.34", 443))]
+    async def public(*_: Any, **__: Any) -> list[str]:
+        return ["93.184.216.34"]
 
-    class Loop:
-        getaddrinfo = staticmethod(public)
-
-    monkeypatch.setattr("ahp_mcp.auth.asyncio.get_running_loop", lambda: Loop())
+    monkeypatch.setattr("ahp_mcp.auth._resolve", public)
     real = httpx.AsyncClient
     seen: list[httpx.Request] = []
     status = {"code": 200}
@@ -480,18 +474,15 @@ async def test_the_default_fetch_asks_the_checked_address_and_refuses_errors(
 async def test_a_host_that_drips_bytes_cannot_hold_the_fetch_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def public(*_: Any, **__: Any) -> list[Any]:
-        return [(2, 1, 6, "", ("93.184.216.34", 443))]
-
-    class Loop:
-        getaddrinfo = staticmethod(public)
+    async def public(*_: Any, **__: Any) -> list[str]:
+        return ["93.184.216.34"]
 
     async def drip() -> Any:
         while True:
             await asyncio.sleep(0.05)
             yield b" "
 
-    monkeypatch.setattr("ahp_mcp.auth.asyncio.get_running_loop", lambda: Loop())
+    monkeypatch.setattr("ahp_mcp.auth._resolve", public)
     monkeypatch.setattr("ahp_mcp.auth.CIMD_TIMEOUT", 0.3)
     real = httpx.AsyncClient
 
@@ -511,27 +502,21 @@ async def test_a_host_that_drips_bytes_cannot_hold_the_fetch_open(
 async def test_a_name_that_never_resolves_cannot_hold_the_fetch_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def never(*_: Any, **__: Any) -> list[Any]:
+    async def never(*_: Any, **__: Any) -> list[str]:
         await asyncio.sleep(60)
         return []
 
-    class Loop:
-        getaddrinfo = staticmethod(never)
-
-    monkeypatch.setattr("ahp_mcp.auth.asyncio.get_running_loop", lambda: Loop())
+    monkeypatch.setattr("ahp_mcp.auth._resolve", never)
     monkeypatch.setattr("ahp_mcp.auth.CIMD_TIMEOUT", 0.2)
     with pytest.raises(TimeoutError):
         await fetch_client_metadata(DOCUMENT_URL)
 
 
 async def test_the_fetch_asks_for_an_uncompressed_body(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def public(*_: Any, **__: Any) -> list[Any]:
-        return [(2, 1, 6, "", ("93.184.216.34", 443))]
+    async def public(*_: Any, **__: Any) -> list[str]:
+        return ["93.184.216.34"]
 
-    class Loop:
-        getaddrinfo = staticmethod(public)
-
-    monkeypatch.setattr("ahp_mcp.auth.asyncio.get_running_loop", lambda: Loop())
+    monkeypatch.setattr("ahp_mcp.auth._resolve", public)
     real = httpx.AsyncClient
     seen: list[httpx.Request] = []
 
