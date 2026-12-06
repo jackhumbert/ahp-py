@@ -150,3 +150,54 @@ async def test_wsopts_max_size_admits_a_large_frame() -> None:
 
     async with serve_websocket(_host(), max_size=2**20) as server:
         assert await _first_result(f"ws://127.0.0.1:{server.bound_port}/") is None
+
+
+class _Request:
+    def __init__(self, path: str, headers: dict[str, str]) -> None:
+        self.path = path
+        self.headers = headers
+
+
+class _Socket:
+    remote_address = ("127.0.0.1", 1)
+
+    def __init__(self, request: _Request) -> None:
+        self.request = request
+
+
+_VALIDATOR_CASES = [
+    ("/?tkn=junk", {"Authorization": "Bearer s3cret"}, "s3cret"),
+    ("/?tkn=s3cret", {"Authorization": "Bearer junk"}, "s3cret"),
+    ("/?tkn=s3cret", {"Authorization": "Bearer s3cret"}, "s3cret"),
+    ("/?tkn=s3cret", {}, "s3cret"),
+    ("/", {"Authorization": "Bearer s3cret"}, "s3cret"),
+]
+
+
+async def _token_seen(
+    server: WebSocketServer, host: Host, path: str, headers: dict[str, str]
+) -> Any:
+    seen: list[str | None] = []
+
+    async def fake_serve(transport: Any, **kwargs: Any) -> None:
+        seen.append(kwargs["token"])
+
+    host.serve = fake_serve  # type: ignore[method-assign]
+    assert server._authorize(path, headers)
+    await server._handler(_Socket(_Request(path, headers)))
+    return seen
+
+
+@pytest.mark.parametrize(("path", "headers", "expected"), _VALIDATOR_CASES)
+async def test_wsopts_connection_info_token_is_the_accepted_one(
+    path: str, headers: dict[str, str], expected: str
+) -> None:
+    host = _host()
+    server = WebSocketServer(host, connection_token=bearer_token_validator("s3cret"))
+    assert await _token_seen(server, host, path, headers) == [expected]
+
+
+async def test_wsopts_connection_info_token_with_a_plain_string_token() -> None:
+    host = _host()
+    server = WebSocketServer(host, connection_token="s3cret")
+    assert await _token_seen(server, host, "/?tkn=s3cret", {}) == ["s3cret"]

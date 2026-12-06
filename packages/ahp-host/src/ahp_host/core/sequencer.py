@@ -483,6 +483,21 @@ class Sequencer:
                 del self._subscribers[channel]
                 self._notify_observer(channel, observed=False)
 
+    async def prune_subscribers(self, allowed: Callable[[Subscriber, str], bool]) -> None:
+        """Drop every subscription for which ``allowed(subscriber, channel)`` is false.
+
+        How a revoked grant ends a stream that is already open. *allowed* runs
+        under the lock, so it must be synchronous and cheap.
+        """
+        async with self._lock:
+            for channel in list(self._subscribers):
+                subscribers = self._subscribers[channel]
+                for subscriber in [s for s in subscribers if not allowed(s, channel)]:
+                    subscribers.discard(subscriber)
+                if not subscribers:
+                    del self._subscribers[channel]
+                    self._notify_observer(channel, observed=False)
+
     async def unsubscribe_all(self, subscriber: Subscriber) -> None:
         async with self._lock:
             # Materialised first: emptied channels are deleted below, and

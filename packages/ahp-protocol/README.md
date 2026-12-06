@@ -242,6 +242,14 @@ session's `origin`; it is the client's claim, not verified.
 ignores: `operation_meta(params)` builds the `_meta` object and `operation_params(meta)`
 reads it back (`{}` for anything that is not a mapping, never raising).
 
+`ahp_protocol.ext.sharing` defines session sharing: the owner-only methods
+`ahp-py/shareSession` (`{channel, grantee: {kind: "principal" | "group", id}, level: "view" | "drive" | null}`,
+a `null` level revokes) and `ahp-py/sessionGrants` (`{channel}` returning `{grants: [{grantee, level}]}`).
+A host that supports sharing advertises `_meta["ahp-py/sessionSharing"] = true` in its initialize
+result; one that does not answers both methods `method_not_found`. `parse_share_session` and
+`parse_session_grants` validate params and raise `invalid_params`. The AHP spec has no sharing
+concept, so this is an ahp-py extension.
+
 `ahp_protocol.ext.redaction` is the extension for redacting content after it was
 published. A host rewrites a response part (or a turn's user message) to a marker
 that uses only existing part kinds, `[redacted]` plus a reason and time under

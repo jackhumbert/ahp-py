@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from ssl import SSLContext
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import quote
 
 from ahp_client.ws.transport import WebSocketClientTransport
 from ahp_host.ws.server import WebSocketServer
@@ -25,7 +26,7 @@ from ahp_gateway.registry import NodeRecord, Principal
 if TYPE_CHECKING:
     from ahp_host import Host
 
-__all__ = ["NodeCredentials", "WebSocketNodeConnector", "serve_gateway"]
+__all__ = ["NodeCredentials", "WebSocketNodeConnector", "principal_headers", "serve_gateway"]
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,31 @@ CredentialSource = Callable[[NodeRecord, Principal], NodeCredentials]
 
 def _no_credentials(record: NodeRecord, principal: Principal) -> NodeCredentials:
     return NodeCredentials()
+
+
+def principal_headers(
+    token: str | Callable[[NodeRecord], str],
+    *,
+    subject_header: str = "X-AHP-Principal",
+    groups_header: str = "X-AHP-Groups",
+) -> CredentialSource:
+    """A `CredentialSource` that tells each node who is asking.
+
+    The node trusts these headers only on a connection that also presents
+    `token` (see `ahp_host.core.policies.gateway_principal`), so the token is
+    what makes them evidence. Values are percent-encoded because a subject or
+    group may hold a comma (the groups separator), a space, non-ASCII text or a
+    CR/LF, none of which survives a raw header. The groups header is omitted
+    when the principal has none.
+    """
+
+    def source(record: NodeRecord, principal: Principal) -> NodeCredentials:
+        headers = {subject_header: quote(principal.subject, safe="")}
+        if principal.groups:
+            headers[groups_header] = ",".join(sorted(quote(g, safe="") for g in principal.groups))
+        return NodeCredentials(token=token(record) if callable(token) else token, headers=headers)
+
+    return source
 
 
 class WebSocketNodeConnector:

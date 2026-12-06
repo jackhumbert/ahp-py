@@ -1237,15 +1237,13 @@ class Orchestrator:
         return {"session": child.uri, "stopped": True}
 
     def flow_child_owner(self, channel: str) -> Principal | None:
-        """Whose run started a session, when *channel* is one a flow run started or any chat of it.
+        """Whose session started *channel*, when it is one an orchestrator or flow session started.
 
         The default chat is recorded with the child; any other chat (one opened
         later, by the run's principal or the agent) is found in the session's
         state in the owner's mirror, as `flow_owner` finds a flow session's.
         """
         for adopted in self._adopted.values():
-            if adopted.kind != "flow":
-                continue
             for child in adopted.children.values():
                 if channel in (child.uri, child.chat):
                     return adopted.principal
@@ -1255,14 +1253,12 @@ class Orchestrator:
         return None
 
     def flow_owner(self, channel: str) -> Principal | None:
-        """Whose run a channel belongs to, when it is a flow session or one of its chats.
+        """Whose session *channel* is, when it is an orchestrator or flow session or a chat of one.
 
-        A flow session runs as the principal who started it; anyone else
+        Either kind runs as the principal who started it; anyone else
         prompting it would be driving that principal's fleet access.
         """
         for adopted in self._adopted.values():
-            if adopted.kind != "flow":
-                continue
             if channel == adopted.uri:
                 return adopted.principal
             client = self._clients.get((adopted.principal.subject, adopted.node))
@@ -1271,8 +1267,8 @@ class Orchestrator:
         return None
 
     def run_owner(self, channel: str) -> Principal | None:
-        """Whose flow run *channel* belongs to: its flow session, a session it started, or
-        a chat of either. None for every other channel."""
+        """Whose orchestrator or flow session *channel* belongs to: the session, a session it
+        started, or a chat of either. None for every other channel."""
         return self.flow_owner(channel) or self.flow_child_owner(channel)
 
     # ─── what it started ─────────────────────────────────────────────────

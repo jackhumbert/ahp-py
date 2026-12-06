@@ -425,3 +425,46 @@ async def test_the_fake_host_advertises_the_capability_as_a_presence_object() ->
         async with connect(transport=host.transport()) as client:
             assert client.multiple_chat_providers is advertised
         await host.stop()
+
+
+# -- session sharing (ahp-py extension) ---------------------------------------
+
+
+_GRANTS = {"grants": [{"grantee": {"kind": "group", "id": "eng"}, "level": "view"}]}
+
+
+def _sharing_host(advertised: bool) -> FakeHost:
+    host = _host()
+
+    def initialize(_params: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "protocolVersion": host.protocol_version,
+            "serverSeq": host._server_seq,
+            "snapshots": [],
+        }
+        if advertised:
+            result["_meta"] = {"ahp-py/sessionSharing": True}
+        return result
+
+    host.on("initialize", initialize)
+    host.on("ahp-py/shareSession", lambda _p: {})
+    host.on("ahp-py/sessionGrants", lambda _p: _GRANTS)
+    return host
+
+
+@pytest.mark.parametrize("advertised", [True, False])
+async def test_session_sharing_methods_and_capability_property(advertised: bool) -> None:
+    host = _sharing_host(advertised)
+    await host.start()
+    async with connect(transport=host.transport()) as client:
+        assert client.supports_session_sharing is advertised
+        who = {"kind": "principal", "id": "bob"}
+        assert await client.protocol.share_session("echo:/s", who, "drive") == {}
+        assert await client.protocol.unshare_session("echo:/s", who) == {}
+        assert await client.protocol.session_grants("echo:/s") == _GRANTS
+    assert _sent(host, "ahp-py/shareSession") == [
+        {"channel": "echo:/s", "grantee": who, "level": "drive"},
+        {"channel": "echo:/s", "grantee": who, "level": None},
+    ]
+    assert _sent(host, "ahp-py/sessionGrants") == [{"channel": "echo:/s"}]
+    await host.stop()

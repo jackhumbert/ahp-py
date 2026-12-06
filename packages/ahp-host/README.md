@@ -470,7 +470,7 @@ words for an automation that does not exist, to its sender only (the sender by
 principal: a peer asserting another's `clientId` is not sent their echoes, live
 or on replay), a method answers `-32008`. A run, and the session it starts, belong to the
 automation's owner, scheduled or manual. With no principal (a single-user policy)
-everyone sees and manages everything, as before. `OwnedSessionPolicy` does all of
+everyone sees and manages everything, as before. Automations stay owner-only and cannot be shared. `OwnedSessionPolicy` does all of
 this; a custom policy may define `may_manage_automation` (below).
 
 **Changesets** are driven from a real git working tree: two changesets
@@ -768,6 +768,63 @@ both from the upgrade. **The library assigns meaning to neither.** Which header
 carries a principal, and whether to believe it, is the embedder's decision — and
 a forwarded header is evidence only if the socket cannot be reached except
 through the proxy that set it.
+
+Behind an `ahp-gateway`, use `gateway_principal(token)` instead of `principal_from_header`:
+it returns a `GatewayPrincipal` whose `principal_of` and `groups_of` read the gateway's
+percent-encoded `X-AHP-Principal` / `X-AHP-Groups` headers, but only when
+`ConnectionInfo.token` equals `token` (constant-time compare, by `?tkn=` or
+`Authorization: Bearer`), so headers sent without the token are never trusted. The subject is not
+lower-cased: the gateway's authenticator already made it canonical. Pass both to
+`OwnedSessionPolicy(gp.principal_of, groups_of=gp.groups_of)`; `groups_of` supplies the groups a
+`Grantee("group", ...)` grant is matched against (see below).
+
+### Sharing a session
+
+By default a session belongs to its creator. With `OwnedSessionPolicy` the owner shares it with a
+principal or a group (`Grantee("principal", "bob")`, `Grantee("group", "eng")`; groups come from
+`groups_of`) at one of two levels. Over the wire the owner calls `ahp-py/shareSession` and
+`ahp-py/sessionGrants`; the host advertises `_meta["ahp-py/sessionSharing"]` when its policy
+supports sharing, and anyone but the owner gets `session_not_found`. The policy API is what those
+methods call, and is there for embedders: `policy.grant(session, grantee, level)`,
+`policy.revoke(session, grantee)`, `policy.grants_of(session)` and `policy.access(info, channel)`
+(`"owner"`, `"drive"`, `"view"` or `None`). `grant` and `revoke` raise `KeyError` for an unknown
+session. The highest matching grant wins.
+
+| | `view` | `drive` | owner |
+|---|---|---|---|
+| list, subscribe, read state, chats, annotations, changesets | yes | yes | yes |
+| prompts, steering, approvals, answers, cancel, pending messages, annotations, `createChat`, `disposeChat`, `moveChat`, changeset operations | no | yes | yes |
+| `disposeSession`, session and chat config (`session/configChanged`, `chat/configChanged`), working directories, customizations, MCP server actions, grant management (`ahp-py/shareSession`, `ahp-py/sessionGrants`, the policy API) | no | no | yes |
+| `session/activeClientSet`, `session/activeClientRemoved` | no | own client only, no customizations | yes |
+| automations | no | no | yes |
+
+A refused write gets what a stranger gets: `rejectionReason: "rejected by policy"` for an action,
+`PermissionDenied` for a command. The exact owner-only action list is `OWNER_ONLY_ACTIONS` in
+`ahp_host.core.policies`. A chat created by a `drive` grantee belongs to the session's owner.
+
+**Active clients.** A `drive` grantee may dispatch `session/activeClientSet` and
+`session/activeClientRemoved` only for an entry whose `clientId` is its own connection's, and an
+`activeClientSet` must carry no `customizations` (or an empty list). It is refused, not stripped:
+the host expands a client's plugins into the session and offers its tools to the agent, and a
+removal fails that client's tool calls, so neither may reach another client's entry. The owner is
+unrestricted.
+
+`clientId` is asserted by the client and not unique, so the host also records which principal
+published each entry. A `drive` grantee may replace or remove an entry only when its own principal
+published it; an entry it did not publish, or one restored after a restart (none are kept), is the
+owner's to change. Revocation removes the entries the revoked principal published, and a
+disconnect only the entries its own principal published.
+
+Groups are read when a connection is made, so a change to a principal's groups takes effect when
+its connection reconnects.
+
+**Revocation** applies to the very next request, and the host also drops the revoked connections'
+subscriptions to every channel they may no longer observe, so updates stop, and removes the active
+client entries of those connections as a disconnect would (their client tools are failed and
+withdrawn). The dropped client is not told. Grants persist in the session's `metadata` (`{"version": 2, "owner": ..., "grants": [...]}`;
+owner-only metadata from earlier versions still restores) and every change re-saves the session.
+Not covered: `listSessions` summaries and the root channel's `root/sessionSummaryChanged` are
+host-wide, as before.
 
 A `Policy` may also define `principal_of(info: ConnectionInfo) -> str | None`, an
 optional hook looked up like the others. When present, the host stamps the creating

@@ -74,6 +74,17 @@ def _token_of(path: str) -> str | None:
     return parse_qs(urlparse(path).query).get("tkn", [None])[0]
 
 
+def _bearer_of(headers: Mapping[str, str] | None) -> str | None:
+    """The token from an ``Authorization: Bearer <token>`` header, or ``None``."""
+    for name, value in (headers or {}).items():
+        if name.lower() != "authorization":
+            continue
+        parts = value.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            return parts[1]
+    return None
+
+
 _TOKEN_IN_PATH: Final = re.compile(r"([?&]tkn=)[^&]*")
 _REDACTED_TOKEN: Final = r"\1<redacted>"
 
@@ -248,6 +259,27 @@ class WebSocketServer:
             return bool(self.connection_token(supplied, headers or {}))
         return supplied is not None and secrets.compare_digest(supplied, self.connection_token)
 
+    def _accepted_token(self, path: str, headers: Mapping[str, str] | None) -> str | None:
+        """The credential `_authorize` actually accepted, for `ConnectionInfo.token`.
+
+        Either route admits, so either must reach it -- but a valid bearer
+        beside a junk `?tkn=` is admitted on the bearer, and recording the
+        query value would hand the policy a token nobody accepted. When both
+        are valid the query one is recorded.
+        """
+        query, bearer = _token_of(path), _bearer_of(headers)
+        if query is None or bearer is None:
+            return query or bearer
+        if self.connection_token is None:
+            return query or bearer
+        if callable(self.connection_token):
+            if self.connection_token(query, {}):
+                return query
+            return bearer if self.connection_token(None, headers or {}) else query
+        if secrets.compare_digest(query, self.connection_token):
+            return query
+        return bearer
+
     async def _handler(self, socket: Any) -> None:
         # Admission already happened in `_process_request`; by here the upgrade
         # has completed, so this only wires the transport up -- and forwards
@@ -255,11 +287,13 @@ class WebSocketServer:
         # see it.
         peer = str(getattr(socket, "remote_address", None) or "")
         request = getattr(socket, "request", None)
+        headers = _headers_of(request)
+        token = self._accepted_token(getattr(request, "path", "") or "", headers)
         await self.host.serve(
             WebSocketTransport(socket),
             peer=peer,
-            headers=_headers_of(request),
-            token=_token_of(getattr(request, "path", "") or ""),
+            headers=headers,
+            token=token,
         )
 
     async def _process_request(self, connection: Any, request: Any) -> Any:

@@ -66,6 +66,7 @@ from ahp_protocol.errors import (
     unsupported_protocol_version,
 )
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
+from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SESSION_SHARING_CAPABILITY
 
 import ahp_gateway
 from ahp_gateway.core.node import NodeConnector, NodeLink, open_node_link
@@ -156,6 +157,7 @@ _READS: Final = frozenset(
         "fetchDeferredTurns",
         "fetchAutomationRuns",
         "validateAutomation",
+        SESSION_GRANTS_METHOD,
         "resourceList",
         "resourceRead",
         "resourceResolve",
@@ -951,6 +953,13 @@ class _SurfaceConnection:
                 for handshake in hosting
             ):
                 agreed["_meta"] = {AUTONOMOUS_AUTOMATIONS_META_KEY: True}
+        # Sharing is asked of the session's node (the methods name it by `channel`),
+        # and a node without it answers `method_not_found`: so only when EVERY
+        # node says `True`.
+        if all(
+            _meta_of(handshake).get(SESSION_SHARING_CAPABILITY) is True for handshake in handshakes
+        ):
+            agreed.setdefault("_meta", {})[SESSION_SHARING_CAPABILITY] = True
         # Likewise per signal: any node that emits one (`core.telemetry`).
         telemetry = advertised([node.telemetry for node in self.nodes.values()])
         if telemetry is not None:
@@ -1730,7 +1739,7 @@ class _SurfaceConnection:
             node.automations = reduced
 
     def _check_run_access(self, channel: Any, *, write: bool) -> None:
-        """Refuse *channel* when it belongs to another principal's flow run.
+        """Refuse *channel* when it belongs to another principal's orchestrator or flow session.
 
         The one choke point for run isolation: every subscribe (`initialize`'s
         and `reconnect`'s included), every request naming a channel and every
@@ -1744,7 +1753,9 @@ class _SurfaceConnection:
         another principal a run's). So the flow session, every session its run
         started and every chat of either are listed like any session but are
         the run's principal's alone: *write* says which the caller wants, and
-        both are refused alike.
+        both are refused alike. An orchestrator session (and every session it
+        started) is owned the same way: it acts with its principal's fleet
+        access, so it is that principal's alone.
         """
         orchestrator = self.gateway.orchestrator
         if orchestrator is None or not isinstance(channel, str):

@@ -21,6 +21,7 @@ from typing import Any, Final, Protocol, Self
 
 from ahp_protocol.channels import ROOT_URI
 from ahp_protocol.ext.redaction import REDACTION_CAPABILITY
+from ahp_protocol.ext.sharing import SESSION_SHARING_CAPABILITY
 from ahp_protocol.transport import Transport, TransportClosed
 from ahp_protocol.types import JsonObject
 from ahp_protocol.versions import DEFAULT_SUPPORTED_VERSIONS, parse_version
@@ -65,6 +66,11 @@ __all__ = [
 #: Past this many undecodable frames the peer is not recovering, and holding the
 #: socket open only delays the caller's timeouts. VS Code closes with 4002.
 MALFORMED_FRAME_LIMIT: Final = 8
+
+
+def _supports_sharing(result: JsonObject) -> bool:
+    meta = result.get("_meta")
+    return isinstance(meta, dict) and meta.get(SESSION_SHARING_CAPABILITY) is True
 
 
 class ServerRequestHandler(Protocol):
@@ -191,6 +197,9 @@ class AhpClient(CommandsMixin):
         #: here means no handshake has been seen on this object (a connection
         #: resumed with `reconnect` never ran one), which is "unknown", not "no".
         self.multiple_chat_providers: bool | None = None
+        #: ``InitializeResult._meta["ahp-py/sessionSharing"] is True``; ``None``
+        #: until a handshake has been seen, like the flag above.
+        self.supports_session_sharing: bool | None = None
 
     # ── observation ──────────────────────────────────────────────────────────
 
@@ -344,6 +353,7 @@ class AhpClient(CommandsMixin):
         result: JsonObject = raw if isinstance(raw, dict) else {}
         self._absorb_server_seq(result.get("serverSeq"))
         self.multiple_chat_providers = result.get("multipleChatProviders") is not None
+        self.supports_session_sharing = _supports_sharing(result)
         if self._config.verify_negotiated_version:
             self._verify_version(result.get("protocolVersion"), offered)
         return result

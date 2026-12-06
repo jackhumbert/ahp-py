@@ -41,6 +41,14 @@ from ahp_protocol.ext.redaction import (
     message_redacted,
     part_redacted,
 )
+from ahp_protocol.ext.sharing import (
+    SESSION_GRANTS_METHOD,
+    SESSION_SHARING_CAPABILITY,
+    SHARE_SESSION_METHOD,
+    grant_to_wire,
+    parse_session_grants,
+    parse_share_session,
+)
 from ahp_protocol.reducers import REDUCERS, js
 from ahp_protocol.reducers.clock import now_iso
 from ahp_protocol.transport.base import Transport
@@ -117,6 +125,7 @@ from ahp_host.core.plugin_copies import (
     copy_root,
     split_copy_uri,
 )
+from ahp_host.core.policies import Grantee, SharingPolicy
 from ahp_host.core.policy import PRINCIPAL_METADATA_KEY, Policy, TracksChannels
 from ahp_host.core.redaction import AUDIT_KIND, RedactionError, extensions_of, redacts_live
 from ahp_host.core.resources import (
@@ -1838,6 +1847,11 @@ class _Session:
     #: `(plugin id, nonce)` pairs already expanded, so a republication with an
     #: unchanged nonce does not cost a round trip per child file.
     expanded_plugins: set[tuple[Any, Any]] = field(default_factory=set)
+    #: `activeClients` clientId -> principal that published the entry. `clientId`
+    #: is client-asserted and not unique, so it cannot say whose an entry is; a
+    #: non-owner may only touch entries its own principal published. An entry
+    #: with no record (restored ones come back empty) is the owner's to change.
+    active_publishers: dict[str, str | None] = field(default_factory=dict)
     #: Top-level customization ids the HOST put in `SessionState.customizations`
     #: on someone else's behalf -- a client's expanded plugin, an automation's
     #: captured copy. A provider's full replacement keeps them.
@@ -2215,6 +2229,11 @@ class Host:
         #: no longer serves (an id renamed since it was stored).
         self.provider: AgentProvider = providers[0]
         self.policy = policy
+        # A policy that shares sessions says when a grant changes, so the host
+        # can re-persist the session and drop subscriptions the change ends.
+        listen = getattr(policy, "add_grants_listener", None)
+        if callable(listen):
+            listen(self._on_grants_changed)
         #: Advertise `InitializeResult.multipleChatProviders` (AHP 1.1.0): a chat
         #: may run on an agent other than its session's (`createChat.provider`).
         #: Opt-in because it changes what a session persists: it keeps one agent
@@ -3325,6 +3344,10 @@ class Host:
             return await self._fetch_automation_runs(connection, params)
         if method == "validateAutomation":
             return self._validate_automation(connection, params)
+        if method == SHARE_SESSION_METHOD and self._sharing is not None:
+            return self._share_session(connection, params)
+        if method == SESSION_GRANTS_METHOD and self._sharing is not None:
+            return self._session_grants(connection, params)
         raise errors.method_not_found(method)
 
     async def _handle_notification(
@@ -3410,6 +3433,8 @@ class Host:
         # `InitializeResult._meta` is the schema's slot for namespaced host
         # capabilities; a stock client ignores keys it does not know.
         result["_meta"] = {REDACTION_CAPABILITY: {}}
+        if self._sharing is not None:
+            result["_meta"][SESSION_SHARING_CAPABILITY] = True
         if self.telemetry:
             result["telemetry"] = dict(self.telemetry)
         if self.default_directory is not None:
@@ -5478,7 +5503,7 @@ class Host:
         session = self._sessions.get(session_uri)
         if session is None:
             raise errors.session_not_found(session_uri)
-        if not self.policy.may_see_channel(connection.info, session_uri):
+        if not self._may_modify(connection, session_uri):
             raise errors.AhpError(-32009, f"Not permitted to modify {session_uri}")
 
         if params.get("provider") is not None and not self.multiple_chat_providers:
@@ -6035,7 +6060,7 @@ class Host:
         session = next((s for s in self._sessions.values() if chat_uri in s.chat_uris), None)
         if session is None:
             raise errors.AhpError(-32008, f"No such chat: {chat_uri}")
-        if not self.policy.may_see_channel(connection.info, chat_uri):
+        if not self._may_modify(connection, chat_uri):
             raise errors.AhpError(-32009, f"Not permitted to dispose {chat_uri}")
         if chat_uri == session.chat_uri:
             # The default chat is the session. Disposing it would leave a
@@ -6180,7 +6205,7 @@ class Host:
         source = next((s for s in self._sessions.values() if chat_uri in s.chat_uris), None)
         if source is None:
             raise errors.AhpError(-32008, f"No such chat: {chat_uri}")
-        if not self.policy.may_see_channel(connection.info, chat_uri):
+        if not self._may_modify(connection, chat_uri):
             raise errors.AhpError(-32009, f"Not permitted to move {chat_uri}")
         if not self._movable(source, chat_uri):
             raise errors.AhpError(-32009, f"{chat_uri} is not movable")
@@ -6198,7 +6223,7 @@ class Host:
         target = self._sessions.get(target_uri)
         if target is None:
             raise errors.session_not_found(target_uri)
-        if not self.policy.may_see_channel(connection.info, target_uri):
+        if not self._may_modify(connection, target_uri):
             raise errors.AhpError(-32009, f"Not permitted to move a chat into {target_uri}")
         after = destination.get("after")
         if after is not None:
@@ -6584,6 +6609,126 @@ class Host:
     def _names_principals(self) -> bool:
         """Whether the policy tells people apart (has `principal_of`)."""
         return callable(getattr(self.policy, "principal_of", None))
+
+    def _may_modify(self, connection: Connection, channel: str) -> bool:
+        """May *connection* edit *channel*'s session or chats (owner or `drive`)?
+
+        A policy with no notion of levels has one answer for reading and
+        writing, so `may_see_channel` stands in.
+        """
+        hook = getattr(self.policy, "may_modify_channel", None)
+        if callable(hook):
+            return bool(hook(connection.info, channel))
+        return self.policy.may_see_channel(connection.info, channel)
+
+    def _may_manage(self, connection: Connection, channel: str) -> bool:
+        """May *connection* dispose *channel*'s session (owner only)?"""
+        hook = getattr(self.policy, "may_manage_channel", None)
+        if callable(hook):
+            return bool(hook(connection.info, channel))
+        return self.policy.may_see_channel(connection.info, channel)
+
+    @property
+    def _sharing(self) -> SharingPolicy | None:
+        """The policy, when it supports sharing sessions (`ahp-py/shareSession`)."""
+        policy = self.policy
+        return policy if isinstance(policy, SharingPolicy) else None
+
+    def _owned_session(self, connection: Connection, channel: str) -> _Session:
+        """The session *channel* when *connection* owns it.
+
+        A missing session and one the caller may not manage raise the same
+        `session_not_found`, so the answer never reveals that a session exists.
+        """
+        session = self._sessions.get(channel)
+        if session is None or not self._may_manage(connection, channel):
+            raise errors.session_not_found(channel)
+        return session
+
+    def _share_session(self, connection: Connection, params: Mapping[str, Any]) -> dict[str, Any]:
+        sharing = self._sharing
+        assert sharing is not None
+        parsed = parse_share_session(params)
+        self._owned_session(connection, parsed.channel)
+        grantee = Grantee(parsed.kind, parsed.grantee_id)
+        try:
+            if parsed.level is None:
+                sharing.revoke(parsed.channel, grantee)
+            else:
+                sharing.grant(parsed.channel, grantee, parsed.level)
+        except KeyError:
+            raise errors.session_not_found(parsed.channel) from None
+        return {}
+
+    def _session_grants(self, connection: Connection, params: Mapping[str, Any]) -> dict[str, Any]:
+        sharing = self._sharing
+        assert sharing is not None
+        channel = parse_session_grants(params)
+        self._owned_session(connection, channel)
+        try:
+            grants = sharing.grants_of(channel)
+        except KeyError:
+            raise errors.session_not_found(channel) from None
+        return {"grants": [grant_to_wire(g.kind, g.id, level) for g, level in grants.items()]}
+
+    def _on_grants_changed(self, session_uri: str) -> None:
+        """A policy changed who a session is shared with.
+
+        Re-persists the session, and unsubscribes every connection that may no
+        longer observe a channel it holds. Revocation also applies to the next
+        request through the policy; this is what ends the stream already open.
+        Without a running loop (a grant made before the host serves) there is
+        nothing subscribed and the next save carries the grants.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._spawn(self._apply_grants(session_uri))
+
+    async def _apply_grants(self, session_uri: str) -> None:
+        session = self._sessions.get(session_uri)
+        if session is not None:
+            try:
+                await self._persist(session, immediate=True)
+            except Exception:
+                _log.warning("persisting grants for %s failed", session_uri, exc_info=True)
+        await self.sequencer.prune_subscribers(
+            lambda subscriber, channel: (
+                not isinstance(subscriber, Connection) or self._may_observe(subscriber, channel)
+            )
+        )
+        if session is not None:
+            await self._retire_unobserving_active_clients(session)
+
+    async def _retire_unobserving_active_clients(self, session: _Session) -> None:
+        """Remove active clients whose connection can no longer see the session.
+
+        Same as a disconnect: a revoked grantee's client tools must stop being
+        offered, and its parked calls are failed.
+        """
+        for connection in list(self._connections):
+            client_id = connection.client_id
+            # Matched by the recorded publisher, not by `clientId` alone: that is
+            # client-asserted, so a second connection can claim another's id.
+            if (
+                client_id not in session.active_publishers
+                or session.active_publishers[client_id] != self._principal_of(connection)
+                or self._may_observe(connection, session.uri)
+            ):
+                continue
+            state = self.sequencer.state_of(session.uri)
+            clients = state.get("activeClients") if isinstance(state, Mapping) else None
+            if not any(
+                isinstance(c, Mapping) and c.get("clientId") == client_id for c in clients or ()
+            ):
+                continue
+            session.active_publishers.pop(client_id, None)
+            await self.sequencer.publish(
+                session.uri, {"type": "session/activeClientRemoved", "clientId": client_id}
+            )
+            await self._tell_active_clients(session)
+            await self._fail_client_tools(session, client_id, "access to the session was revoked")
 
     def _may_observe(self, connection: Connection, channel: str) -> bool:
         """`Policy.may_see_channel`, and for a run channel also its automation's owner.
@@ -7790,6 +7935,12 @@ class Host:
                 for entry in clients
             ):
                 continue
+            if client_id in session.active_publishers and session.active_publishers[
+                client_id
+            ] != self._principal_of(connection):
+                # Another principal's entry that merely shares the asserted id.
+                continue
+            session.active_publishers.pop(client_id, None)
             await self.sequencer.publish(
                 session.uri,
                 {"type": "session/activeClientRemoved", "clientId": client_id},
@@ -8676,7 +8827,7 @@ class Host:
         session = self._sessions.get(channel)
         if session is None:
             raise errors.session_not_found(channel)
-        if not self.policy.may_see_channel(connection.info, channel):
+        if not self._may_manage(connection, channel):
             raise errors.AhpError(-32009, f"Not permitted to dispose {channel}")
         await self._teardown(session)
 
@@ -9059,6 +9210,10 @@ class Host:
             return f"{action_type} is not client-dispatchable"
         if not self.policy.may_dispatch(connection.info, channel, action):
             return "rejected by policy"
+        if action_type in _ACTIVE_CLIENT_ACTIONS and not self._may_touch_active_client(
+            connection, channel, action
+        ):
+            return "rejected by policy"
 
         if action_type.startswith(("automation/", "automationRun/")):
             return self._validate_automation_action(connection, channel, action)
@@ -9414,6 +9569,36 @@ class Host:
                 if isinstance(cols, int) and isinstance(rows, int):
                     await terminal.process.resize(cols, rows)
 
+    def _may_touch_active_client(
+        self, connection: Connection, channel: str, action: Mapping[str, Any]
+    ) -> bool:
+        """A non-owner may change only an active-client entry its own principal published.
+
+        The policy already pins a non-owner to its own connection's `clientId`,
+        but that is asserted by the client and not unique, so a second
+        connection claiming another's id would pass it.
+        """
+        session = self._sessions.get(channel)
+        if session is None or self._may_manage(connection, channel):
+            return True
+        entry = action.get("activeClient")
+        client_id = action.get("clientId")
+        if action.get("type") == "session/activeClientSet":
+            client_id = entry.get("clientId") if isinstance(entry, Mapping) else None
+        state = self.sequencer.state_of(channel)
+        clients = state.get("activeClients") if isinstance(state, Mapping) else None
+        exists = any(
+            isinstance(c, Mapping) and c.get("clientId") == client_id for c in clients or ()
+        )
+        if not exists:
+            return action.get("type") == "session/activeClientSet"
+        principal = self._principal_of(connection)
+        return (
+            principal is not None
+            and isinstance(client_id, str)
+            and session.active_publishers.get(client_id) == principal
+        )
+
     async def _react_to_active_client(
         self, connection: Connection, channel: str, action: Mapping[str, Any]
     ) -> None:
@@ -9431,6 +9616,14 @@ class Host:
         """
         if channel not in self._sessions:
             return
+        if action.get("type") == "session/activeClientRemoved":
+            self._sessions[channel].active_publishers.pop(str(action.get("clientId")), None)
+        else:
+            published_by = action.get("activeClient")
+            if isinstance(published_by, Mapping) and isinstance(published_by.get("clientId"), str):
+                self._sessions[channel].active_publishers[published_by["clientId"]] = (
+                    self._principal_of(connection)
+                )
         await self._tell_active_clients(self._sessions[channel])
         if action.get("type") == "session/activeClientRemoved":
             # The same SHOULD as on disconnect: a client that leaves the session

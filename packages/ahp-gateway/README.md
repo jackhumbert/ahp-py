@@ -134,6 +134,32 @@ What holds for a flow session, whatever the engine asks:
   a restarted gateway rejoins each flow session with its tools, and a link that
   drops rejoins too.
 
+## Multi-user nodes
+
+A node (one AHP host on one machine) can admit several people through the
+gateway. Make the node enforce ownership, and have the gateway say who is
+asking:
+
+```python
+from ahp_host.core.policies import OwnedSessionPolicy, gateway_principal
+from ahp_gateway.ws import WebSocketNodeConnector, principal_headers
+
+# on the node: trust the principal headers only from a connection with the token
+gp = gateway_principal("node-secret")
+policy = OwnedSessionPolicy(principal_of=gp.principal_of, groups_of=gp.groups_of)
+
+# in the gateway: send the admitted principal beside the token
+connector = WebSocketNodeConnector(credentials=principal_headers("node-secret"))
+```
+
+Each session then belongs to its creator. The owner shares it with a principal
+or a group through `ahp-py/shareSession` (`level` is `"view"`, `"drive"` or
+`null` to revoke) and lists grants with `ahp-py/sessionGrants`. `view` lets
+someone see, subscribe to and read the session; `drive` adds prompting,
+steering, answering approvals and cancelling. Grants survive a node restart.
+Orchestrator and flow sessions are their principal's alone and cannot be
+shared. See [SECURITY.md](SECURITY.md) for what this does and does not defend.
+
 ## Install
 
 The family is distributed from GitHub, not from an index. The protocol package

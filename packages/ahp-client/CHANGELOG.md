@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — session sharing
+
+- `share_session`, `unshare_session` and `session_grants` on the commands mixin, and `Client.supports_session_sharing` (and `AhpClient.supports_session_sharing`) read from the initialize `_meta`.
+
 ### Added — `validate_automation` (upstream `main` @ `22202f65`)
 
 - A wrapper for the new `validateAutomation` command, which makes 35. It goes out on

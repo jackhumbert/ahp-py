@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added
+
+- `share_session`, `unshare_session` and `session_access` tools, to share a session with a user or group at `view` or `drive` on hosts that support sharing.
+
 ## [0.1.0] - unreleased
 
 ### Added

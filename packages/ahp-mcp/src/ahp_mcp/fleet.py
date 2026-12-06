@@ -284,6 +284,52 @@ class Fleet:
         await chat.cancel()
         return f"Cancelled the turn {uri} was running."
 
+    # ─── sharing (the `ahp-py/sessionSharing` extension) ─────────────────
+
+    async def _sharing(self, uri: str) -> Client:
+        uri = _required(uri, "session")
+        client = await self.client()
+        if not client.supports_session_sharing:
+            raise FleetError("this host does not support sharing sessions")
+        return client
+
+    async def share_session(self, uri: str, grantee: str, level: str) -> str:
+        who = _grantee(grantee)
+        level = _required(level, "level").lower()
+        if level not in _LEVELS:
+            raise FleetError(f"level must be one of {_list(_LEVELS)}")
+        client = await self._sharing(uri)
+        uri = uri.strip()
+        try:
+            await client.protocol.share_session(uri, who, level)
+        except (AhpError, AhpClientError) as exc:
+            raise FleetError(f"cannot share {uri}: {_reason(exc)}") from exc
+        return f"Shared {uri} with {grantee.strip()} at {level}."
+
+    async def unshare_session(self, uri: str, grantee: str) -> str:
+        who = _grantee(grantee)
+        client = await self._sharing(uri)
+        uri = uri.strip()
+        try:
+            await client.protocol.unshare_session(uri, who)
+        except (AhpError, AhpClientError) as exc:
+            raise FleetError(f"cannot unshare {uri}: {_reason(exc)}") from exc
+        return f"{grantee.strip()} no longer has access to {uri}."
+
+    async def session_access(self, uri: str) -> dict[str, Any]:
+        client = await self._sharing(uri)
+        uri = uri.strip()
+        try:
+            result = await client.protocol.session_grants(uri)
+        except (AhpError, AhpClientError) as exc:
+            raise FleetError(f"cannot list who {uri} is shared with: {_reason(exc)}") from exc
+        grants = []
+        for grant in result.get("grants") or []:
+            who = grant.get("grantee") or {}
+            prefix = "user" if who.get("kind") == "principal" else str(who.get("kind"))
+            grants.append({"grantee": f"{prefix}:{who.get('id')}", "level": grant.get("level")})
+        return {"session": uri, "grants": grants}
+
     # ─── what a session waits on, and answering it ───────────────────────
     #
     # These answer for the user. The server calls them only with what the user
@@ -527,6 +573,19 @@ def _required(value: str, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FleetError(f"{name} is required")
     return value.strip()
+
+
+_LEVELS: Final = ("view", "drive")
+
+
+def _grantee(value: str) -> dict[str, str]:
+    """`user:<id>` or `group:<name>` as the wire's `{kind, id}`."""
+    text = _required(value, "grantee")
+    prefix, _, ident = text.partition(":")
+    kinds = {"user": "principal", "group": "group"}
+    if prefix not in kinds or not ident.strip():
+        raise FleetError('grantee must be "user:<id>" or "group:<name>"')
+    return {"kind": kinds[prefix], "id": ident.strip()}
 
 
 def _reason(exc: BaseException) -> str:

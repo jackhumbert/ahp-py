@@ -77,6 +77,10 @@ The node edge presents credentials from `WebSocketNodeConnector`'s
 `CredentialSource(record, principal)`. The default presents none. Whatever it
 returns is what the node authenticates, so per-principal credentials there are
 what make the node's own checks per-principal.
+`ahp_gateway.ws.principal_headers(token)` is a ready-made source: it sends the token plus the
+principal's subject and groups as percent-encoded `X-AHP-Principal` / `X-AHP-Groups` headers (groups
+omitted when empty). A node trusts them only through `ahp_host.core.policies.gateway_principal`, which
+requires the same token.
 
 ## What the gateway trusts nodes for
 
@@ -114,15 +118,26 @@ The gateway trusts a node to:
 - **Passthrough.** `passthrough_node` makes `file:` URIs to and from one node
   cross verbatim on that connection. It never widens admission, and a
   `file:` request or action bound for another node is refused.
-- **Flow runs.** Sessions started by an `ahp-host-flow` run, the flow session
-  and every chat of either belong to the principal who started the run.
+- **Orchestrator and flow sessions.** An orchestrator session, a flow session
+  (`ahp-host-flow` runs), every session either started and every chat of any of
+  them belong to the principal who started them.
   `_check_run_access` refuses another principal on every subscribe, request
   and client action, for both reading and driving, and it also covers a
-  targeted `authenticate`. A run's tools start sessions only on nodes the
+  targeted `authenticate`. These sessions act with their principal's fleet
+  access, so they cannot be shared. Their tools start sessions only on nodes the
   registry still admits that principal to, asked on every call
   (`orchestrator._client`), so a lost group takes effect without a restart.
   A flow session's children get `child_config`; a requested
   `permissionMode` may only be stricter, and no other keys are accepted.
+- **Ordinary sessions.** The gateway does not scope them; the node does. A node
+  admitting several principals should run `ahp_host`'s `OwnedSessionPolicy`
+  with `gateway_principal(token)` and be dialed with
+  `ahp_gateway.ws.principal_headers(token)`: each session then belongs to its
+  creator, and its owner may share it with a principal or a group at `view`
+  (see, subscribe, read) or `drive` (also prompt, steer, answer, cancel, edit
+  chats) through `ahp-py/shareSession`, which the gateway routes to the
+  session's node and stores nothing for. Grants persist on the node. Only the
+  owner can grant, revoke, list grants, dispose or change config.
 - **Automations.** Routed to the node that owns them, learned from the node's
   catalogue. Routing is by owner, not by principal (see limitations).
 - **`authenticate`.** A token carrying `target` goes only to the node owning
@@ -149,15 +164,11 @@ The gateway trusts a node to:
 
 ## Known limitations
 
-- Isolation is enforced only for flow runs. Ordinary sessions, chats and
-  automations are not scoped to the principal who made them: every principal
-  admitted to a node sees that node's sessions in the merged list and can
-  subscribe to or drive them, and manage its automations. Separation
-  between people on one node is the node's job, which the gateway does not
-  check.
-- Orchestrator sessions (the `orchestrator` agent) are not covered by
-  `_check_run_access`; only `flow_agents` sessions are. The orchestrator tools
-  themselves are scoped to what that orchestrator started.
+- Ordinary sessions, chats and automations are separated between principals
+  only where the node enforces it (`OwnedSessionPolicy`, see above). On a node
+  with another policy, every admitted principal sees its sessions in the merged
+  list and can subscribe to or drive them, and manage its automations. The
+  gateway does not check this. Automations stay owner-only and cannot be shared.
 - `Authenticator` and `NodeDirectory` are caller-supplied. The shipped
   `StaticInventory` is a static list: no revocation of an open connection when
   a principal's groups change, because groups are read at handshake. (The

@@ -302,6 +302,15 @@ class Client:
         return self._runtime.multiple_chat_providers
 
     @property
+    def supports_session_sharing(self) -> bool:
+        """Whether the host serves ``ahp-py/shareSession`` and ``ahp-py/sessionGrants``.
+
+        Read from ``InitializeResult._meta["ahp-py/sessionSharing"]``; an ahp-py
+        extension, so a stock host never has it.
+        """
+        return self._runtime.supports_session_sharing
+
+    @property
     def completion_trigger_characters(self) -> Sequence[str]:
         """Characters that SHOULD make an input issue a `completions` request."""
         return self._runtime.completion_trigger_characters

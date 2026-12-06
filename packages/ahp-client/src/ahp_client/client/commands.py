@@ -26,6 +26,7 @@ from types import EllipsisType
 from typing import Any, Final
 
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI
+from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SHARE_SESSION_METHOD
 from ahp_protocol.types import JsonObject
 
 from ahp_client.client.errors import AhpClientError
@@ -190,6 +191,29 @@ class CommandsMixin:
 
     async def dispose_session(self, session: str) -> JsonObject:
         return await self._scoped("disposeSession", session, {})
+
+    async def share_session(
+        self, session: str, grantee: Mapping[str, Any], level: str | None
+    ) -> JsonObject:
+        """Share *session* with *grantee* (`{kind, id}`) at ``view`` or ``drive``.
+
+        ``ahp-py/shareSession``, owner only; ``None`` revokes. Needs a host that
+        advertises ``ahp-py/sessionSharing`` (:attr:`supports_session_sharing`).
+        """
+        # `_scoped` drops None params, and `level: null` is what revokes.
+        result = await self.request(
+            SHARE_SESSION_METHOD,
+            {"channel": session, "grantee": dict(grantee), "level": level},
+        )
+        return result if isinstance(result, dict) else {}
+
+    async def unshare_session(self, session: str, grantee: Mapping[str, Any]) -> JsonObject:
+        """Withdraw *grantee*'s access to *session* (`share_session` with a null level)."""
+        return await self.share_session(session, grantee, None)
+
+    async def session_grants(self, session: str) -> JsonObject:
+        """``ahp-py/sessionGrants``: ``{grants: [{grantee, level}]}``, owner only."""
+        return await self._scoped(SESSION_GRANTS_METHOD, session, {})
 
     async def resolve_session_config(self, **extra: Any) -> JsonObject:
         return await self._root("resolveSessionConfig", extra)

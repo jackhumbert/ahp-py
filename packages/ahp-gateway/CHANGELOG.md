@@ -6,6 +6,18 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Changed — orchestrator sessions are owned
+
+- An orchestrator session and the sessions it started are now refused to every principal but the one who started them, as flow runs already were. Before, any principal admitted to the node could read or drive them.
+
+### Added — session sharing is routed
+
+- `ahp-py/shareSession` and `ahp-py/sessionGrants` route to the session's node, and `_meta["ahp-py/sessionSharing"]` is advertised only when every node does.
+
+### Added — `principal_headers`
+
+- `ahp_gateway.ws.principal_headers(token, ...)` is a `CredentialSource` that presents the admitted principal to a node as percent-encoded `X-AHP-Principal` / `X-AHP-Groups` headers beside a token, for `ahp_host.core.policies.gateway_principal` to trust.
+
 ### Added — `validateAutomation` is routed (upstream `main` @ `22202f65`)
 
 - A new definition goes to the node its create would: the template's folder, else the node

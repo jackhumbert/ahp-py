@@ -20,7 +20,10 @@ TOOLS = [
     "list_sessions",
     "read_session",
     "send_prompt",
+    "session_access",
+    "share_session",
     "start_session",
+    "unshare_session",
     "wait_for_session",
 ]
 

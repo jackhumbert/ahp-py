@@ -277,6 +277,28 @@ def _register(server: MCPServer[Any], fleet: Fleet) -> None:
         """Stop the turn a session is running. The session stays and can be prompted again."""
         return await _run(fleet.cancel_session(session))
 
+    @server.tool(title="Share session", annotations=_WRITE)
+    async def share_session(session: str, grantee: str, level: str) -> str:
+        """Let someone else see or drive one of the user's sessions. Only its owner can.
+
+        *grantee* is "user:<id>" for a person or "group:<name>" for a group. The id
+        must match the principal exactly as the host sees it, case included.
+        *level* is "view" (see the session and read it) or "drive" (also prompt
+        it, steer it and answer its questions). Sharing again changes the level.
+        Fails if the host does not support sharing.
+        """
+        return await _run(fleet.share_session(session, grantee, level))
+
+    @server.tool(title="Unshare session", annotations=_STOP)
+    async def unshare_session(session: str, grantee: str) -> str:
+        """Take back access: *grantee* ("user:<id>" or "group:<name>") loses it."""
+        return await _run(fleet.unshare_session(session, grantee))
+
+    @server.tool(title="Session access", annotations=_READ)
+    async def session_access(session: str) -> str:
+        """Who a session is shared with, and at what level (view or drive). Owner only."""
+        return await _run(fleet.session_access(session))
+
 
 def _with(result_json: str, next_step: str | None) -> str:
     """A status, with a line for the model on what happened or what to do next."""

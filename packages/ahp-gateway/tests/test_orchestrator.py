@@ -313,3 +313,26 @@ async def test_its_tools_come_back_when_the_node_link_does(tmp_path: Path) -> No
     finally:
         await fleet.gateway.aclose()
         await fleet.aclose()
+
+
+async def test_an_orchestrator_session_and_what_it_started_belong_to_its_principal(
+    tmp_path: Path,
+) -> None:
+    fleet = _fleet(tmp_path, "studio")
+    try:
+        await _start_orchestrator(fleet)
+        result = await _run(
+            fleet, "orchestrator:/o1", "start_session", machine="studio", prompt="go"
+        )
+        assert result["success"] is True, _text(result)
+        orchestrator = fleet.gateway.orchestrator
+        assert orchestrator is not None
+        [child] = orchestrator._adopted["orchestrator:/o1"].children
+        for channel in ("orchestrator:/o1", child):
+            owner = orchestrator.run_owner(channel)
+            assert owner is not None
+            assert owner.subject == "surface-1"
+        assert orchestrator.run_owner("claude:/someone-elses") is None
+    finally:
+        await fleet.gateway.aclose()
+        await fleet.aclose()

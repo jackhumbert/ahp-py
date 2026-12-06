@@ -10,6 +10,16 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — session sharing
+
+- The host serves `ahp-py/shareSession` and `ahp-py/sessionGrants` (owner only; anyone else gets `session_not_found`) and advertises `_meta["ahp-py/sessionSharing"] = true` when its policy supports sharing (`SharingPolicy`); otherwise both answer `method_not_found`.
+- `OwnedSessionPolicy.grant` / `revoke` / `grants_of` / `access` share a session with a principal or group (`Grantee`) at `view` or `drive`. Grants persist and restore with the owner, revocation drops open subscriptions, and only the owner may dispose a session, change its config or manage grants. `Sequencer.prune_subscribers` is new.
+- A `drive` grantee may dispatch `session/activeClientSet` / `session/activeClientRemoved` only for its own `clientId` that its own principal published (the host records the publisher, since `clientId` is client-asserted), and an `activeClientSet` with `customizations` is refused. Revoking a grant also removes the active clients of the connections that lose access.
+
+### Added — `gateway_principal`
+
+- `gateway_principal(token)` reads the principal an ahp-gateway forwards, only from a connection presenting `token`; `OwnedSessionPolicy` takes an optional `groups_of`. The WebSocket server now also puts an `Authorization: Bearer` token on `ConnectionInfo.token`, not just `?tkn=`; it records the token the handshake accepted (a valid bearer beside a junk `?tkn=` no longer puts the junk there).
+
 ### Changed — the interop tests drive `@microsoft/agent-host-protocol@1.1.0`
 
 - npm published 1.1.0 on 2026-11-13. The driver now offers what upstream's client runtime

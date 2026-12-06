@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
 from ahp_protocol.channels import ROOT_URI
+from ahp_protocol.ext.sharing import SESSION_SHARING_CAPABILITY
 from ahp_protocol.transport import Transport
 from ahp_protocol.types import JsonObject
 
@@ -258,6 +259,8 @@ class HostRuntime:
         #: ``InitializeResult.multipleChatProviders`` is a presence-only object
         #: (``{}`` is the capability), so this is ``is not None``, never truthy.
         self.multiple_chat_providers: bool = False
+        #: ``InitializeResult._meta["ahp-py/sessionSharing"] is True``.
+        self.supports_session_sharing: bool = False
         self.session_summaries: dict[str, JsonObject] = {}
 
     # ── observation ──────────────────────────────────────────────────────────
@@ -621,6 +624,10 @@ class HostRuntime:
         prefix = result.get("terminalCommandPrefix")
         self.terminal_command_prefix = prefix if isinstance(prefix, str) and prefix else None
         self.multiple_chat_providers = result.get("multipleChatProviders") is not None
+        meta = result.get("_meta")
+        self.supports_session_sharing = (
+            isinstance(meta, dict) and meta.get(SESSION_SHARING_CAPABILITY) is True
+        )
         seq = result.get("serverSeq")
         if isinstance(seq, int) and not isinstance(seq, bool):
             self._server_seq = max(self._server_seq, seq)

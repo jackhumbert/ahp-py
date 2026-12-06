@@ -76,7 +76,12 @@ client per session; the AHP guide frames multi-client coordination as AHP's own 
 
 ## Project evidence
 
-- ahp-py has no ownership or sharing implementation yet; this note is written before the local extension lands.
+- ahp-py implements owner-by-default sessions with `view` and `drive` grants to principals and groups, persisted with the
+  session, as a local `ahp-py/` extension: `OwnedSessionPolicy` in ahp-host (the session-sharing commit of
+  2026-12-06), routed by ahp-gateway, with orchestrator sessions owned too. Tests:
+  `packages/ahp-host/tests/integration/test_session_sharing.py` and
+  `packages/ahp-gateway/tests/test_session_sharing_e2e.py` (alice, bob in group "team", carol over real sockets: view,
+  drive, revoke, restart).
 
 ## Implications
 

@@ -25,6 +25,9 @@ Status: pre-alpha.
 | `read_session` | A session's status, what it is waiting on, and its last turns. |
 | `wait_for_session` | Block (up to five minutes) until a session stops working, and ask you when it waits on you. |
 | `cancel_session` | Stop the turn a session is running. |
+| `share_session` | Share one of your sessions with a user or group, at `view` or `drive`. Needs a host that supports sharing. |
+| `unshare_session` | Withdraw a user's or group's access to a session. |
+| `session_access` | Who a session is shared with, and at what level. |
 
 A folder is a path relative to the machine's root, an absolute path on it, or a
 URI from a listing. Behind a gateway, naming the folder is what routes a new

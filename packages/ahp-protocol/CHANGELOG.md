@@ -8,6 +8,10 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `ahp_protocol.ext.sharing`
+
+- The ahp-py extension methods `ahp-py/shareSession` and `ahp-py/sessionGrants`, the `ahp-py/sessionSharing` capability and param validation (no upstream counterpart).
+
 ## [0.2.0] - unreleased
 
 ### Changed — the spec pin moves to upstream `main` @ `22202f65`
