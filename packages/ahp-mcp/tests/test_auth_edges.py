@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import stat
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -516,7 +517,9 @@ async def test_the_state_file_is_private_and_a_restart_drops_lapsed_tokens(tmp_p
         registered = await _register(client)
         tokens, _ = await _tokens(client, registered)
     path = tmp_path / "oauth.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if sys.platform != "win32":
+        # Windows chmod only toggles read-only; mode bits always read 0o666.
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     clock.now += 61
     restarted = _owner(tmp_path, clock=clock, access_token_ttl=60)
     assert await restarted.load_access_token(tokens["access_token"]) is None
