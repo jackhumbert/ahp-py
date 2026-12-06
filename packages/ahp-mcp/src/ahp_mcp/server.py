@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator, Awaitable, Mapping
 from typing import Annotated, Any, Final
 from urllib.parse import urlsplit
 
+from ahp_client import AhpClientError
 from ahp_protocol import AhpError
 from mcp.server.auth.provider import TokenVerifier
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
@@ -35,7 +36,7 @@ from starlette.applications import Starlette
 
 from ahp_mcp.ask import can_ask, forward, prompt_for
 from ahp_mcp.auth import OwnerAuthorizationServer
-from ahp_mcp.fleet import Fleet, FleetError
+from ahp_mcp.fleet import Fleet, FleetError, _reason
 
 __all__ = ["MCP_PATH", "build_server", "http_app"]
 
@@ -67,8 +68,8 @@ async def _run(operation: Awaitable[Any]) -> str:
         result = await operation
     except FleetError as exc:
         raise ToolError(str(exc)) from exc
-    except AhpError as exc:
-        raise ToolError(exc.message) from exc
+    except (AhpError, AhpClientError) as exc:
+        raise ToolError(_reason(exc)) from exc
     return result if isinstance(result, str) else json.dumps(result, indent=2)
 
 
@@ -214,8 +215,8 @@ def _register(server: MCPServer[Any], fleet: Fleet) -> None:
             return _Stopped(result, _ASK_ELSEWHERE)
         except FleetError as exc:
             raise ToolError(str(exc)) from exc
-        except AhpError as exc:
-            raise ToolError(exc.message) from exc
+        except (AhpError, AhpClientError) as exc:
+            raise ToolError(_reason(exc)) from exc
 
     async def wait_for_session(
         session: str,
@@ -249,8 +250,8 @@ def _register(server: MCPServer[Any], fleet: Fleet) -> None:
             said = await forward(fleet, session, prompt, asked.data)
         except FleetError as exc:
             raise ToolError(str(exc)) from exc
-        except AhpError as exc:
-            raise ToolError(exc.message) from exc
+        except (AhpError, AhpClientError) as exc:
+            raise ToolError(_reason(exc)) from exc
         result = await _run(fleet.wait_for_session(session, 0))
         return _with(result, f"{said} Call wait_for_session again to follow the session.")
 

@@ -30,7 +30,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Final
 from urllib.parse import quote, unquote
 
-from ahp_client import Client, Session
+from ahp_client import AhpClientError, Client, Session
 from ahp_client.api import ClientContext
 from ahp_client.client import actions
 from ahp_protocol import AhpError
@@ -91,7 +91,7 @@ class Fleet:
                     self._client = await asyncio.wait_for(
                         context.__aenter__(), self.connect_timeout
                     )
-                except (TimeoutError, OSError, AhpError) as exc:
+                except (TimeoutError, OSError, AhpError, AhpClientError) as exc:
                     with contextlib.suppress(Exception):
                         await context.__aexit__(None, None, None)
                     raise FleetError(f"the AHP endpoint is not reachable: {_reason(exc)}") from exc
@@ -204,8 +204,8 @@ class Fleet:
                 working_directories=[directory],
                 config=dict(self.session_config) or None,
             )
-        except AhpError as exc:
-            raise FleetError(f"the session did not start: {exc.message}") from exc
+        except (AhpError, AhpClientError) as exc:
+            raise FleetError(f"the session did not start: {_reason(exc)}") from exc
         self._sessions[session.uri] = session
         name = (title or "").strip() or prompt.splitlines()[0][:60].strip()
         with contextlib.suppress(Exception):
@@ -234,8 +234,8 @@ class Fleet:
             try:
                 session = await client.open_session(uri)
                 await session.chat()
-            except AhpError as exc:
-                raise FleetError(f"cannot open {uri}: {exc.message}") from exc
+            except (AhpError, AhpClientError) as exc:
+                raise FleetError(f"cannot open {uri}: {_reason(exc)}") from exc
             self._sessions[uri] = session
         return client, session
 
@@ -530,6 +530,7 @@ def _required(value: str, name: str) -> str:
 
 
 def _reason(exc: BaseException) -> str:
-    if isinstance(exc, AhpError):
-        return exc.message
+    message = getattr(exc, "message", None)
+    if isinstance(exc, AhpError | AhpClientError) and isinstance(message, str):
+        return message
     return str(exc) or type(exc).__name__
