@@ -20,6 +20,13 @@ Every release states the protocol versions it speaks.
   sign-in page with a lockout, an optional redirect-URI allowlist, and state
   kept as token digests across restarts. Any `mcp` `TokenVerifier` can be used
   instead.
+- The 2026-07-28 MCP authorization revision: Client ID Metadata Documents (a
+  `client_id` that is an https URL is fetched with an SSRF guard, a timeout, a
+  size cap and a cache, and `client_id_metadata_document_supported` is
+  advertised), `invalid_target` for a `resource` that is not this server's
+  (RFC 8707), and `iss` on every authorization response with
+  `authorization_response_iss_parameter_supported` in the metadata (RFC 9207).
+  Dynamic client registration stays for older apps.
 - Approvals and questions through MCP elicitation: when the client can show a
   form, `wait_for_session` asks the user for permission to run a tool, a review
   of a tool's result, or the agent's questions, and sends the answer back to

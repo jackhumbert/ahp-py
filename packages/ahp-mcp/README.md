@@ -34,7 +34,7 @@ session to its machine.
 
 A session can stop to ask permission to run a tool, to have a tool's result
 reviewed, or to ask a question. When the chat app supports MCP
-[elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation)
+[elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)
 (it says so when it connects), `wait_for_session` turns the request into a form
 in the app: the tool and its input with the session's own choices (or Allow and
 Deny), or the agent's questions as fields. What you pick goes back to the
@@ -57,10 +57,37 @@ starts that config, and the model cannot change it.
 
 The server is meant to sit on the internet, so it is its own OAuth 2.1
 authorization server, with the endpoints the
-[MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
-asks for: protected-resource and authorization-server metadata, dynamic client
+[MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+asks for: protected-resource and authorization-server metadata, client
 registration, PKCE, token refresh and revocation. A connector needs nothing but
 the URL.
+
+Three things follow the 2026-07-28 revision:
+
+- **Client ID Metadata Documents.** A `client_id` that is an https URL is fetched
+  and read as the app's own description
+  ([client registration](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration),
+  [draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03)).
+  The document must name itself as its `client_id`, list its `redirect_uris`
+  (`--allow-redirect` still applies to them; with none set, a document may name
+  any redirect, as a registering client may) and ask for no client secret.
+  The fetch is refused for any name that resolves to a private, loopback or
+  link-local address (an IPv4 address inside an IPv6 one counts as itself), does not
+  follow redirects or take compression, gets 5 seconds in all, is cut off at
+  8 KiB, and is cached for 5 minutes (a failure for 30 seconds, at most 256
+  entries, one fetch at a time per URL). Documents are never written to the
+  state file. The metadata says `client_id_metadata_document_supported`. Dynamic
+  registration (RFC 7591) stays, for apps that predate this.
+- **Audience.** A `resource` on the authorization request that is not this server's
+  MCP endpoint is refused with `invalid_target`
+  ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html)); a request without one
+  is still accepted, as older apps send none. Every token is issued for this
+  endpoint and refused anywhere else. The SDK does not hand a token request's own
+  `resource` to the server, so the check is at authorization, where the code is
+  bound.
+- **Issuer.** Every authorization response, an error or a refusal included, carries
+  `iss`, and the metadata says `authorization_response_iss_parameter_supported`
+  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html)).
 
 There is one resource owner: you. When an app connects, your browser lands on a
 sign-in page that names the app and where it will send you back, and asks for the

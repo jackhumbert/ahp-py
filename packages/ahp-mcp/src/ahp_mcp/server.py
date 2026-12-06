@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import contextlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Annotated, Any, Final
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ahp_client import AhpClientError
 from ahp_protocol import AhpError
 from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.routes import (
+    build_metadata,
+    build_resource_metadata_url,
+    cors_middleware,
+)
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import (
     AcceptedElicitation,
@@ -30,12 +35,17 @@ from mcp.server.mcpserver import (
 )
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.shared.auth import ProtectedResourceMetadata
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ahp_mcp.ask import can_ask, forward, prompt_for
-from ahp_mcp.auth import OwnerAuthorizationServer
+from ahp_mcp.auth import LOGIN_PATH, OwnerAuthorizationServer
 from ahp_mcp.fleet import Fleet, FleetError, _reason
 
 __all__ = ["MCP_PATH", "build_server", "http_app"]
@@ -299,8 +309,110 @@ def http_app(
             allowed_hosts=[public.netloc, "127.0.0.1:*", "localhost:*", "[::1]:*"],
             allowed_origins=[f"{public.scheme}://{public.netloc}", *(allowed_origins or ())],
         )
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         host=bind,
         transport_security=security,
     )
+    settings = server.settings.auth
+    if settings is not None and settings.client_registration_options is not None:
+        # The built-in authorization server (the only one that registers clients).
+        _advertise_issuer_and_metadata_documents(app, str(settings.issuer_url).rstrip("/"), server)
+    return app
+
+
+def _advertise_issuer_and_metadata_documents(
+    app: Starlette, issuer: str, server: MCPServer[Any]
+) -> None:
+    """Say in the metadata what the built-in server does beyond what the SDK states.
+
+    The SDK builds the authorization server metadata and the `/authorize`
+    redirects without these, so its metadata route is answered first by one that
+    adds them, and `/authorize` is wrapped to put `iss` (RFC 9207) on the
+    redirects the SDK itself makes (an invalid scope, say), beside the ones the
+    provider makes.
+    """
+    settings = server.settings.auth
+    assert settings is not None
+    assert settings.client_registration_options is not None
+    metadata = build_metadata(
+        settings.issuer_url,
+        settings.service_documentation_url,
+        settings.client_registration_options,
+        settings.revocation_options or RevocationOptions(),
+    )
+    metadata.authorization_response_iss_parameter_supported = True
+    metadata.client_id_metadata_document_supported = True
+    # RFC 8414 compares the issuer a client was pointed at with the one it gets
+    # back, and RFC 9207 compares `iss` to it: all three are one string, which a
+    # parsed URL would spell with a trailing slash for a host-only issuer.
+    # `exclude_none` is as the SDK's own response; the issuer is set by hand.
+    as_document = metadata.model_dump(mode="json", exclude_none=True)
+    as_document["issuer"] = issuer
+    routes = [
+        Route(
+            "/.well-known/oauth-authorization-server",
+            endpoint=cors_middleware(_json_handler(as_document), ["GET", "OPTIONS"]),
+            methods=["GET", "OPTIONS"],
+        )
+    ]
+    if settings.resource_server_url is not None:
+        resource = ProtectedResourceMetadata(
+            resource=settings.resource_server_url,
+            authorization_servers=[settings.issuer_url],
+            scopes_supported=settings.required_scopes,
+        )
+        resource_document = resource.model_dump(mode="json", exclude_none=True)
+        resource_document["authorization_servers"] = [issuer]
+        path = urlsplit(str(build_resource_metadata_url(settings.resource_server_url))).path
+        routes.append(
+            Route(
+                path,
+                endpoint=cors_middleware(_json_handler(resource_document), ["GET", "OPTIONS"]),
+                methods=["GET", "OPTIONS"],
+            )
+        )
+    app.router.routes[0:0] = routes
+    for route in app.router.routes:
+        if isinstance(route, Route) and route.path == "/authorize":
+            route.app = _WithIssuer(route.app, issuer)
+
+
+def _json_handler(document: dict[str, Any]) -> Callable[[Request], Response]:
+    def handle(request: Request) -> Response:
+        return JSONResponse(document, headers={"Cache-Control": "public, max-age=3600"})
+
+    return handle
+
+
+class _WithIssuer:
+    """Adds `iss` to a redirect back to an app, unless it is already there.
+
+    The redirect to the sign-in page is the server's own and is left alone.
+    """
+
+    def __init__(self, app: ASGIApp, issuer: str) -> None:
+        self.app = app
+        self.issuer = issuer
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def tagged(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = [
+                    (name, self._tag(value)) if name.lower() == b"location" else (name, value)
+                    for name, value in message.get("headers", [])
+                ]
+            await send(message)
+
+        await self.app(scope, receive, tagged)
+
+    def _tag(self, location: bytes) -> bytes:
+        url = location.decode("latin-1")
+        if url.startswith(f"{self.issuer}{LOGIN_PATH}"):
+            return location
+        parts = urlsplit(url)
+        query = parse_qsl(parts.query, keep_blank_values=True)
+        if any(key == "iss" for key, _ in query):
+            return location
+        query.append(("iss", self.issuer))
+        return urlunsplit(parts._replace(query=urlencode(query))).encode("latin-1")
