@@ -14,6 +14,22 @@ the spec revision it targets.
 
 ## [0.2.0] - unreleased
 
+### Changed — the spec pin moves to upstream `main` @ `18ff150a`
+
+- Re-pinned from `22202f65` to `18ff150a`. Spec `1.2.0`, still unreleased. 372 reducer fixtures
+  (chat 183 -> 185, session 96 -> 98), 149 round-trips and 24 negotiation cases pass; all 175
+  JS-semantics cases regenerate byte-identically and 14 new ones cover the new branches. See
+  `UPSTREAM.md`.
+- **New branches**: `session/repositoriesChanged` and `chat/repositoriesChanged` replace
+  `repositories` whole; absent or `null` clears it, `[]` keeps an empty list. Both are
+  server-only.
+- **`DEFAULT_SUPPORTED_VERSIONS` is `1.2.0, 1.1.0, 1.0.0, 0.9.0`**: upstream's
+  `SUPPORTED_PROTOCOL_VERSIONS` now leads with its development version (#771), and ours must
+  cover it. A host reports the longer list in `UnsupportedProtocolVersion`; a client built on
+  this offers `1.2.0` first.
+- Specs: `Repository` (an `id` with no `/`, and a `root`). `InitializeParams.capabilities`
+  carries the presence-only `repositoryChangesets`. Error code `RepositoryNotFound` (`-32014`).
+
 ### Changed — the spec pin moves to upstream `main` @ `22202f65`
 
 - Re-pinned from `5c4fd945` to `22202f65`. Both declare spec `1.2.0`, still unreleased, so

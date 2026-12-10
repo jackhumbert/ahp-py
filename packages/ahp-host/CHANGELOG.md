@@ -20,6 +20,16 @@ versions each release speaks.
 
 - `gateway_principal(token)` reads the principal an ahp-gateway forwards, only from a connection presenting `token`; `OwnedSessionPolicy` takes an optional `groups_of`. The WebSocket server now also puts an `Authorization: Bearer` token on `ConnectionInfo.token`, not just `?tkn=`; it records the token the handshake accepted (a valid bearer beside a junk `?tkn=` no longer puts the junk there).
 
+### Changed — upstream `main` @ `18ff150a`: 1.2.0 preferred, repositories not reported
+
+- `1.2.0` leads the offered list (upstream #771 put its development version first in its own
+  list), so `UnsupportedProtocolVersion` reports `1.2.0, 1.1.0, 1.0.0, 0.9.0` and a client
+  offering upstream's list negotiates `1.2.0`. The npm 1.1.0 client still gets `1.1.0`.
+- Repository-scoped changesets: this host lists no `repositories` and advertises no
+  `{repositoryId}` template, so a client declaring `repositoryChangesets` keeps the static
+  changesets, as the spec says. `session/repositoriesChanged` and `chat/repositoriesChanged`
+  are server-only, so the dispatch gate already refuses them from a client.
+
 ### Changed — the interop tests drive `@microsoft/agent-host-protocol@1.1.0`
 
 - npm published 1.1.0 on 2026-11-13. The driver now offers what upstream's client runtime
@@ -53,10 +63,10 @@ versions each release speaks.
 - `fetchDeferredTurns` checks its range and answers `{}`: this host never defers a turn.
   `createSearch` is answered `PermissionDenied`. `tests/unit/test_spec_1_2.py`.
 
-### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
+### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.2.0 and 1.1.0 offered, 0.8.0 and older refused
 
-- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,
-  0.9.0`. A client that offers only `0.8.0`, `0.7.0` or `0.6.0` is refused with `-32005`, which includes VS Code 1.131.
+- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.2.0, 1.1.0,
+  1.0.0, 0.9.0`. A client that offers only `0.8.0`, `0.7.0` or `0.6.0` is refused with `-32005`, which includes VS Code 1.131.
 
 ### Added — ranged `resourceRead`
 
@@ -384,7 +394,7 @@ property's schema `default` (never the session's value), and they change only th
 
 ## [0.1.0] - unreleased
 
-The first release. It offers protocol versions **1.0.0, 0.9.0, 0.8.0, 0.7.0 and 0.6.0**
+The first release. It offers protocol versions **1.2.0, 1.1.0, 1.0.0 and 0.9.0**
 (`DEFAULT_SUPPORTED_VERSIONS` in `ahp-protocol`), answers the client→host commands plus the
 reverse `resource*` direction, and is driven by the published TypeScript client in CI.
 [`RELEASING.md`](RELEASING.md) is the procedure that tags it; the maintainer sets this

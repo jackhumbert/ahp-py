@@ -1382,6 +1382,28 @@ for _name, _state, _action in (
 ):
     case(f"search/{_name}", "search", _state, [_action])
 
+# ── repository-scoped changesets (1.2.0, unreleased) ────────────────────────
+#
+# `session/repositoriesChanged` and `chat/repositoriesChanged` destructure the
+# key out and re-add it on JS truthiness. Absent and null both CLEAR it ("the
+# host doesn't report repositories"), `[]` keeps an empty list ("it has
+# none"), and `0` / `""` are falsy in JS too. The list goes in whole: no
+# per-entry checks, unknown members survive.
+_REPOS = [{"id": "r1", "root": "file:///w/app", "x": None}, {"id": "r2", "root": "file:///w/b"}]
+for _scope, _base in (("session", _SESSION), ("chat", _CHAT)):
+    _with = {**_base, "repositories": [{"id": "old", "root": "file:///w/old"}]}
+    _type = f"{_scope}/repositoriesChanged"
+    for _name, _state, _action in (
+        ("absent-clears", _with, {"type": _type}),
+        ("null-clears", _with, {"type": _type, "repositories": None}),
+        ("empty-keeps-empty", _with, {"type": _type, "repositories": []}),
+        ("empty-from-none", _base, {"type": _type, "repositories": []}),
+        ("zero-clears", _with, {"type": _type, "repositories": 0}),
+        ("replaces-whole", _with, {"type": _type, "repositories": _REPOS}),
+        ("object-is-truthy", _base, {"type": _type, "repositories": {}}),
+    ):
+        case(f"{_scope}/repositories-{_name}", _scope, _state, [_action])
+
 if __name__ == "__main__":
     for entry in CASES:
         sys.stdout.write(json.dumps(entry) + "\n")

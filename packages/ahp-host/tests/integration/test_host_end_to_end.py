@@ -185,7 +185,12 @@ class TestHandshake:
         _, client = connected
         response = await _initialize(client, protocolVersions=["0.7.0", "0.6.0"])
         assert response["error"]["code"] == -32005
-        assert response["error"]["data"]["supportedVersions"] == ["1.1.0", "1.0.0", "0.9.0"]
+        assert response["error"]["data"]["supportedVersions"] == [
+            "1.2.0",
+            "1.1.0",
+            "1.0.0",
+            "0.9.0",
+        ]
 
     async def test_a_malformed_offer_is_invalid_params_even_beside_a_good_one(
         self, connected: tuple[Host, FakeClient]

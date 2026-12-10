@@ -33,7 +33,7 @@ Four things about this port are load-bearing and easy to get wrong:
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 from ahp_protocol.reducers.clock import add_milliseconds_to_timestamp
 from ahp_protocol.reducers.js import (
@@ -70,6 +70,14 @@ _AUTH_REQUIRED = "auth-required"
 _PENDING_RESULT_CONFIRMATION = "pending-result-confirmation"
 _COMPLETED = "completed"
 _CANCELLED = "cancelled"
+
+#: Actions whose reducer branch is `const { key: _omit, ...rest } = state;
+#: return action.key ? { ...rest, key: action.key } : rest`, by action type.
+_REPLACE_ON_TRUTHY: Final[dict[str, str]] = {
+    "chat/changesetsChanged": "changesets",
+    "chat/repositoriesChanged": "repositories",
+    "chat/canvasesChanged": "canvases",
+}
 
 _CONFIRM_NOT_NEEDED = "not-needed"
 _CANCEL_SKIPPED = "skipped"
@@ -786,12 +794,12 @@ def chat_reducer(state: Any, action: Mapping[str, Any]) -> Any:
     if action_type == "chat/movableChanged":
         return assign({**state}, "movable", get(action, "movable"))
 
-    if action_type in ("chat/changesetsChanged", "chat/canvasesChanged"):
-        # Both destructure the key out and re-add it only when the action's
-        # value is truthy -- JS truthiness, so `[]` sets an empty catalogue and
-        # an explicit null clears it, the same shape as
+    if action_type in _REPLACE_ON_TRUTHY:
+        # All three destructure the key out and re-add it only when the
+        # action's value is truthy -- JS truthiness, so `[]` sets an empty list
+        # and an explicit null clears it, the same shape as
         # `session/changesetsChanged`.
-        key = "changesets" if action_type == "chat/changesetsChanged" else "canvases"
+        key = _REPLACE_ON_TRUTHY[action_type]
         value = get(action, key)
         next_state = {k: v for k, v in state.items() if k != key}
         if truthy(value):

@@ -11,7 +11,7 @@ UPSTREAM_REPO="https://github.com/microsoft/agent-host-protocol.git"
 # commit below; a branch moves, so the commit must merely be on it. Either way
 # the archive is taken from the COMMIT, never the ref.
 SPEC_REF="main"
-SPEC_COMMIT="22202f65f893fd4b559e78826c5aed003db85fa7"
+SPEC_COMMIT="18ff150af9ebb42cfa803d6df2ac948970436527"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKOUT="$ROOT/.research/agent-host-protocol"

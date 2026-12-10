@@ -734,6 +734,9 @@ _NOT_MODELLED: frozenset[str] = frozenset(
         "chat/backgroundWorkRemoved",
         "chat/movableChanged",
         "chat/changesetsChanged",
+        # 1.2.0: the repositories behind the chat's changesets, likewise a
+        # catalogue the mirror holds.
+        "chat/repositoriesChanged",
         "chat/canvasesChanged",
         "chat/isReadChanged",
         "chat/isArchivedChanged",

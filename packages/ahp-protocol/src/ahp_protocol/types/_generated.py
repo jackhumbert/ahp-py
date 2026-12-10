@@ -2,7 +2,7 @@
 
 Regenerate with `python scripts/generate_tables.py`.
 
-Source: main (22202f65f893fd4b559e78826c5aed003db85fa7)
+Source: main (18ff150af9ebb42cfa803d6df2ac948970436527)
 """
 
 from __future__ import annotations
@@ -14,10 +14,11 @@ from typing import Final
 #: that has been released. This is NOT what we speak -- see ahp_protocol.versions.
 UPSTREAM_PROTOCOL_VERSION: Final = '1.2.0'
 
-#: Upstream's "released compatibility baselines, independent of the current
-#: development `PROTOCOL_VERSION`" (registry.ts) at the pinned commit. Not
-#: necessarily led by UPSTREAM_PROTOCOL_VERSION: off a release tag it is not.
-UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS: Final[tuple[str, ...]] = ('1.0.0', '0.9.0')
+#: Upstream's `SUPPORTED_PROTOCOL_VERSIONS` (registry.ts) at the pinned commit,
+#: newest first. Since upstream #771 the first entry MUST equal
+#: UPSTREAM_PROTOCOL_VERSION; before it, the list held only released baselines.
+#: A fact about upstream, not what we speak -- see ahp_protocol.versions.
+UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS: Final[tuple[str, ...]] = ('1.2.0', '1.1.0', '1.0.0', '0.9.0')
 
 #: Every action's wire string, from `export const enum ActionType`.
 ACTION_TYPES: Final[frozenset[str]] = frozenset([
@@ -64,6 +65,7 @@ ACTION_TYPES: Final[frozenset[str]] = frozenset([
     'chat/pendingMessageSet',
     'chat/queuedMessagesReordered',
     'chat/reasoning',
+    'chat/repositoriesChanged',
     'chat/responsePart',
     'chat/toolCallAuthRequired',
     'chat/toolCallAuthResolved',
@@ -120,6 +122,7 @@ ACTION_TYPES: Final[frozenset[str]] = frozenset([
     'session/mcpServerStopRequested',
     'session/metaChanged',
     'session/ready',
+    'session/repositoriesChanged',
     'session/serverToolsChanged',
     'session/titleChanged',
     'session/workingDirectoryRemoved',
@@ -177,6 +180,7 @@ IS_CLIENT_DISPATCHABLE: Final[dict[str, bool]] = {
     'session/isArchivedChanged': True,
     'session/activityChanged': False,
     'session/changesetsChanged': False,
+    'session/repositoriesChanged': False,
     'session/configChanged': True,
     'session/metaChanged': False,
     'chat/turnStarted': True,
@@ -200,6 +204,7 @@ IS_CLIENT_DISPATCHABLE: Final[dict[str, bool]] = {
     'chat/backgroundWorkRemoved': False,
     'chat/movableChanged': False,
     'chat/changesetsChanged': False,
+    'chat/repositoriesChanged': False,
     'chat/canvasesChanged': False,
     'canvas/stateChanged': False,
     'chat/workingDirectorySet': True,
@@ -293,6 +298,7 @@ ACTION_INTRODUCED_IN: Final[dict[str, str]] = {
     'session/isArchivedChanged': '0.1.0',
     'session/activityChanged': '0.1.0',
     'session/changesetsChanged': '0.2.0',
+    'session/repositoriesChanged': '1.2.0',
     'session/configChanged': '0.1.0',
     'session/metaChanged': '0.1.0',
     'chat/turnStarted': '0.4.0',
@@ -316,6 +322,7 @@ ACTION_INTRODUCED_IN: Final[dict[str, str]] = {
     'chat/backgroundWorkRemoved': '0.9.0',
     'chat/movableChanged': '0.9.0',
     'chat/changesetsChanged': '0.9.0',
+    'chat/repositoriesChanged': '1.2.0',
     'chat/canvasesChanged': '0.10.0',
     'canvas/stateChanged': '0.10.0',
     'chat/workingDirectorySet': '0.7.0',
@@ -425,4 +432,5 @@ AHP_ERROR_CODES: Final[dict[str, int]] = {
     'Conflict': -32011,
     'TcpConnectionOpenFailed': -32012,
     'ModelSourceUnavailable': -32013,
+    'RepositoryNotFound': -32014,
 }

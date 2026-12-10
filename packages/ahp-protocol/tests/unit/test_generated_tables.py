@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_action_tables_cover_every_action() -> None:
     """A missing entry would silently make an action non-dispatchable or unversioned."""
-    assert len(ACTION_TYPES) == 115
+    assert len(ACTION_TYPES) == 117
     assert set(IS_CLIENT_DISPATCHABLE) == set(ACTION_TYPES)
     assert set(ACTION_INTRODUCED_IN) == set(ACTION_TYPES)
 
@@ -81,8 +81,12 @@ def test_notification_versions_match_the_pinned_registry() -> None:
     def parts(version: str) -> tuple[int, ...]:
         return tuple(int(p) for p in version.split("."))
 
+    # The six notifications withheld from a 1.0.0 connection. Since upstream
+    # #771 its supported list leads with the development version, so nothing
+    # is newer than the newest entry any more.
     newest_baseline = max(parts(v) for v in UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS)
-    newer = sorted(m for m, v in NOTIFICATION_INTRODUCED_IN.items() if parts(v) > newest_baseline)
+    assert not [m for m, v in NOTIFICATION_INTRODUCED_IN.items() if parts(v) > newest_baseline]
+    newer = sorted(m for m, v in NOTIFICATION_INTRODUCED_IN.items() if parts(v) > parts("1.0.0"))
     assert newer == [
         "channel/credit",
         "channel/frame",
@@ -108,16 +112,19 @@ def test_error_codes_match_the_spec() -> None:
     # 1.1.0: the TCP channel's one failure of its own.
     assert AHP_ERROR_CODES["TcpConnectionOpenFailed"] == -32012
     assert AHP_ERROR_CODES["ModelSourceUnavailable"] == -32013
-    assert len(AHP_ERROR_CODES) == 12
+    # 1.2.0: a changeset URI expanded with an id the session or chat no longer lists.
+    assert AHP_ERROR_CODES["RepositoryNotFound"] == -32014
+    assert len(AHP_ERROR_CODES) == 13
 
 
 def test_upstream_version_constants() -> None:
     # The pin is a commit on upstream `main`, whose source tree declares the
     # version under development: 1.1.0 is released, 1.2.0 is not.
     assert UPSTREAM_PROTOCOL_VERSION == "1.2.0"
-    # "Released compatibility baselines, independent of the current development
-    # PROTOCOL_VERSION" (registry.ts) -- and at this pin, no longer led by it.
-    assert UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS == ("1.0.0", "0.9.0")
+    # Upstream #771: the list now MUST lead with PROTOCOL_VERSION, so a client
+    # that offers it negotiates the development version.
+    assert UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS == ("1.2.0", "1.1.0", "1.0.0", "0.9.0")
+    assert UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS[0] == UPSTREAM_PROTOCOL_VERSION
 
 
 def test_vendored_pin_matches_upstream_md() -> None:
@@ -164,9 +171,9 @@ def test_root_session_chat_action_counts() -> None:
     for action in ACTION_TYPES:
         counts[action.split("/")[0]] = counts.get(action.split("/")[0], 0) + 1
     assert counts["root"] == 7
-    assert counts["session"] == 30
-    assert counts["chat"] == 40
-    assert counts["root"] + counts["session"] + counts["chat"] == 77
+    assert counts["session"] == 31
+    assert counts["chat"] == 41
+    assert counts["root"] + counts["session"] + counts["chat"] == 79
 
 
 def test_state_action_schema_has_no_empty_ref() -> None:

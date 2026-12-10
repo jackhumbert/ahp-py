@@ -18,13 +18,14 @@ suite, so a dependency bump that moves the spec under it fails loudly.
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
 | Spec ref | `main` — past `spec/v1.1.0`; upstream's tree declares `1.2.0`, unreleased |
-| Spec commit | `22202f65f893fd4b559e78826c5aed003db85fa7` |
-| Conformance corpus vendored from | `main` @ `22202f65` → `types/test-cases/` |
+| Spec commit | `18ff150af9ebb42cfa803d6df2ac948970436527` |
+| Conformance corpus vendored from | `main` @ `18ff150a` → `types/test-cases/` |
 | `UPSTREAM_PROTOCOL_VERSION` | `1.2.0` — upstream's development version at that commit |
-| `UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS` | `1.0.0, 0.9.0` — what *upstream* declares (unchanged by the 1.1.0 release) |
-| `DEFAULT_SUPPORTED_VERSIONS` | `1.1.0, 1.0.0, 0.9.0` — what a peer built on this pin can honestly speak |
+| `UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS` | `1.2.0, 1.1.0, 1.0.0, 0.9.0` — what *upstream* declares; led by its development version since #771 |
+| `DEFAULT_SUPPORTED_VERSIONS` | `1.2.0, 1.1.0, 1.0.0, 0.9.0` — what a peer built on this pin can honestly speak |
 
-**Those last two rows are different numbers and must stay different.** Upstream's
+**Those last two rows are different constants and must stay different**, even
+at this pin, where they hold the same list. Upstream's
 constant is a fact about upstream; ours is a claim about what this package's
 vendored action and state tables actually cover. Offering a version whose tables
 you have not vendored means negotiating a protocol you cannot reduce — you pass
@@ -57,12 +58,56 @@ to be on it. Either way the archive is cut from the **commit**.
 moved `main` to `1.2.0`. The reasoning above holds one version up: upstream's
 TypeScript client built from `main` now offers `1.2.0`, so this pin stays on
 `main`, which contains the whole of `spec/v1.1.0` (every `reducer.ts` was
-diffed from `c301d494` through the tag to `5c4fd945`, and none changed from there to `22202f65`). The automations work in
+diffed from `c301d494` through the tag to `5c4fd945`, none changed from there to `22202f65`, and
+two gained one branch each by `18ff150a`). The automations work in
 #603 and #604 is on `main` only.
 
-For the record, as of **2026-12-05**: `spec/v1.1.0` is still the newest spec tag,
-and the pinned commit is upstream `main`'s head (2026-12-03), 38 first-parent
+For the record, as of **2026-12-10**: `spec/v1.1.0` is still the newest spec tag,
+and the pinned commit is upstream `main`'s head (2026-12-10), 45 first-parent
 commits past it. The change notes since the tag are in `docs/.changes/`.
+
+The `main` @ `22202f65` → `main` @ `18ff150a` absorb (2026-12-10). Seven
+first-parent commits; three touch the spec. Two `reducer.ts` files changed
+(`chat` and `session`, one branch each, diffed by hand); the other nine are
+byte-identical. Reducer fixtures 368 → 372 (chat 183 → 185, session 96 → 98),
+round-trips 143 → 149, negotiation cases 22 → 24. All 175 pre-existing
+JS-semantics cases regenerate byte-identically and 14 new ones cover the branches
+below. `UPSTREAM_PROTOCOL_VERSION` stays `1.2.0`; `DEFAULT_SUPPORTED_VERSIONS`
+widens to lead with it (step 8). The distribution stays `0.2.0` (step 9): that
+version is not tagged yet, so this absorb is part of it.
+
+- **Repository-scoped changesets** (#755). `Repository` is `{id, root}`: `id`
+  is opaque, stable across restarts and worktree moves, never reused within a
+  session, and MUST NOT contain `/`; `root` is the current root and MUST NOT be
+  used as an identity. `SessionState.repositories` and `ChatState.repositories`
+  (a subset of the session's, same ids, first entry the default selection) are
+  replaced whole by `session/repositoriesChanged` and `chat/repositoriesChanged`,
+  both server-only. Their reducer branches are the `changesetsChanged` shape —
+  destructure, re-add on JS truthiness — so absent and `null` clear the list
+  ("not reported") and `[]` keeps an empty one ("none"). A client declaring the
+  presence-only `ClientCapabilities.repositoryChangesets` gets `branch` and
+  `uncommitted` once each with a required `{repositoryId}` template variable;
+  a host MUST NOT advertise that variable to any other client, which keeps the
+  static changesets. An expanded id the session or chat no longer lists puts the
+  changeset in `status: error` with `errorType: "repositoryNotFound"` and error
+  code `-32014 RepositoryNotFound`, and the subscription stays open. No peer
+  here reports repositories or declares the capability yet.
+- **`SUPPORTED_PROTOCOL_VERSIONS` leads with `PROTOCOL_VERSION`** (#771, fixing
+  #756): `1.2.0, 1.1.0, 1.0.0, 0.9.0`, where it was the released baselines
+  `1.0.0, 0.9.0`. A client offering upstream's list now negotiates `1.2.0`
+  (two new negotiation cases). `DEFAULT_SUPPORTED_VERSIONS` follows, because a
+  narrower list than upstream's would refuse its clients
+  (`tests/unit/test_versions.py`), and the vendored tables are the 1.2.0 ones.
+  Hosts here already *accepted* a `1.2.0` offer under `^1.1.0`; the change is
+  what they report in `UnsupportedProtocolVersion` and what `ahp-client`
+  offers.
+- **Snapshots decoded by resource scheme** (#595, Kotlin, .NET and Go only).
+  Round-trips 126 (a terminal snapshot whose state also has `lifecycle`) and
+  127 (an `x-ext:` state with `content`, `lifecycle` and `entries`) pass
+  unchanged: wire values are plain dicts. `reducer_for_state` classifies 126 as
+  `terminal` (`claim` is checked before `lifecycle`) and would call 127 a
+  session — it is a shape fallback, and invariant 9 forbids the scheme routing
+  upstream's typed clients adopted. A peer that subscribed knows the kind.
 
 The `main` @ `5c4fd945` → `main` @ `22202f65` absorb (2026-12-05). Twenty
 first-parent commits, most of them Rust, Go, TypeScript, Swift and .NET client
@@ -323,9 +368,9 @@ mapped into the wheel at `ahp_protocol/conformance/_upstream/` by hatch's
 
 | Vendored | Source | Why not fetched at runtime |
 |---|---|---|
-| `types/test-cases/reducers/**` (368 fixtures) | git repository only | not published as a release asset |
-| `types/test-cases/round-trips/**` (143 fixtures) | git repository only | same |
-| `types/test-cases/version-negotiation.json` (22 cases) | git repository only | same |
+| `types/test-cases/reducers/**` (372 fixtures) | git repository only | not published as a release asset |
+| `types/test-cases/round-trips/**` (149 fixtures) | git repository only | same |
+| `types/test-cases/version-negotiation.json` (24 cases) | git repository only | same |
 | `schema/*.schema.json` (5 files) | release asset **or** git repository | asset exists, but must match the pinned commit |
 | `ts/` — `registry.ts`, `action-origin.generated.ts`, `actions.ts`, `errors.ts`, `session-state.ts` | git repository only | the codegen inputs for `_generated.py` |
 | `ts/` — `messages.ts`, `commands.ts`, and `commands-{root,session,chat,terminal,changeset,resource-watch,automation,tcp,search}.ts` | git repository only | the command/notification maps and per-channel params the peers' parity and scoping gates read |

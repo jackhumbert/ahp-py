@@ -8229,6 +8229,434 @@
     ],
     "lifecycle": null
    }
+  },
+  {
+   "name": "session/repositories-absent-clears",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged"
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": []
+   }
+  },
+  {
+   "name": "session/repositories-null-clears",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": null
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": []
+   }
+  },
+  {
+   "name": "session/repositories-empty-keeps-empty",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": []
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": []
+   }
+  },
+  {
+   "name": "session/repositories-empty-from-none",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": []
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": []
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": []
+   }
+  },
+  {
+   "name": "session/repositories-zero-clears",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": 0
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": []
+   }
+  },
+  {
+   "name": "session/repositories-replaces-whole",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": [
+      {
+       "id": "r1",
+       "root": "file:///w/app",
+       "x": null
+      },
+      {
+       "id": "r2",
+       "root": "file:///w/b"
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": [
+     {
+      "id": "r1",
+      "root": "file:///w/app",
+      "x": null
+     },
+     {
+      "id": "r2",
+      "root": "file:///w/b"
+     }
+    ]
+   }
+  },
+  {
+   "name": "session/repositories-object-is-truthy",
+   "reducer": "session",
+   "initial": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": []
+   },
+   "actions": [
+    {
+     "type": "session/repositoriesChanged",
+     "repositories": {}
+    }
+   ],
+   "expected": {
+    "provider": "p",
+    "title": "T",
+    "status": 1,
+    "lifecycle": "ready",
+    "activeClients": [],
+    "chats": [],
+    "repositories": {}
+   }
+  },
+  {
+   "name": "chat/repositories-absent-clears",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged"
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z"
+   }
+  },
+  {
+   "name": "chat/repositories-null-clears",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": null
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z"
+   }
+  },
+  {
+   "name": "chat/repositories-empty-keeps-empty",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": []
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": []
+   }
+  },
+  {
+   "name": "chat/repositories-empty-from-none",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z"
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": []
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": []
+   }
+  },
+  {
+   "name": "chat/repositories-zero-clears",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": 0
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z"
+   }
+  },
+  {
+   "name": "chat/repositories-replaces-whole",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "old",
+      "root": "file:///w/old"
+     }
+    ]
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": [
+      {
+       "id": "r1",
+       "root": "file:///w/app",
+       "x": null
+      },
+      {
+       "id": "r2",
+       "root": "file:///w/b"
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": [
+     {
+      "id": "r1",
+      "root": "file:///w/app",
+      "x": null
+     },
+     {
+      "id": "r2",
+      "root": "file:///w/b"
+     }
+    ]
+   }
+  },
+  {
+   "name": "chat/repositories-object-is-truthy",
+   "reducer": "chat",
+   "initial": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z"
+   },
+   "actions": [
+    {
+     "type": "chat/repositoriesChanged",
+     "repositories": {}
+    }
+   ],
+   "expected": {
+    "turns": [],
+    "status": 1,
+    "modifiedAt": "1970-01-01T00:00:00.000Z",
+    "repositories": {}
+   }
   }
  ]
 }

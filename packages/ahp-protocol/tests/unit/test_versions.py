@@ -81,7 +81,7 @@ class TestDefaults:
         assert set(UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS) <= set(DEFAULT_SUPPORTED_VERSIONS)
 
     def test_defaults_lead_with_the_newest(self) -> None:
-        assert DEFAULT_SUPPORTED_VERSIONS[0] == "1.1.0"
+        assert DEFAULT_SUPPORTED_VERSIONS[0] == "1.2.0"
 
 
 class TestNegotiate:
@@ -100,6 +100,10 @@ class TestNegotiate:
 
     def test_a_1_1_client_gets_1_1_0(self) -> None:
         assert negotiate(["1.1.0", "1.0.0", "0.9.0"]) == "1.1.0"
+
+    def test_a_client_offering_upstreams_list_gets_1_2_0(self) -> None:
+        """Upstream #756: an offer of `SUPPORTED_PROTOCOL_VERSIONS` must reach 1.2.0."""
+        assert negotiate(["1.2.0", "1.1.0", "1.0.0", "0.9.0"]) == "1.2.0"
 
     def test_ahpx_is_refused(self) -> None:
         """ahpx offers a single 0.5.x, which we deliberately do not speak."""

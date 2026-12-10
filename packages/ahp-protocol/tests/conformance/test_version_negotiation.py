@@ -18,7 +18,7 @@ CASES = list(version_negotiation_cases())
 
 
 def test_corpus_is_present() -> None:
-    assert len(CASES) == 22, "vendored negotiation corpus changed; re-check the pin"
+    assert len(CASES) == 24, "vendored negotiation corpus changed; re-check the pin"
     assert sum(case.invalid for case in CASES) == 11
 
 

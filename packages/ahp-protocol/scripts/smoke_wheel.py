@@ -90,14 +90,14 @@ try:
     trips = list(round_trip_fixtures())
     # Exact counts, not "more than zero": a loader that silently finds a
     # partial tree is the failure mode a truthy check would miss.
-    if len(reducers) != 368:
-        fail("368 reducer fixtures", f"found {len(reducers)}")
+    if len(reducers) != 372:
+        fail("372 reducer fixtures", f"found {len(reducers)}")
     else:
-        check("368 reducer fixtures")
-    if len(trips) != 143:
-        fail("143 round-trip fixtures", f"found {len(trips)}")
+        check("372 reducer fixtures")
+    if len(trips) != 149:
+        fail("149 round-trip fixtures", f"found {len(trips)}")
     else:
-        check("143 round-trip fixtures")
+        check("149 round-trip fixtures")
 
     spec = pin().get("specRef")
     check(f"PIN.json readable (spec {spec})")

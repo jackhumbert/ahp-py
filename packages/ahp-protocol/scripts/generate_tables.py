@@ -156,9 +156,10 @@ from typing import Final
 #: that has been released. This is NOT what we speak -- see ahp_protocol.versions.
 UPSTREAM_PROTOCOL_VERSION: Final = {current!r}
 
-#: Upstream's "released compatibility baselines, independent of the current
-#: development `PROTOCOL_VERSION`" (registry.ts) at the pinned commit. Not
-#: necessarily led by UPSTREAM_PROTOCOL_VERSION: off a release tag it is not.
+#: Upstream's `SUPPORTED_PROTOCOL_VERSIONS` (registry.ts) at the pinned commit,
+#: newest first. Since upstream #771 the first entry MUST equal
+#: UPSTREAM_PROTOCOL_VERSION; before it, the list held only released baselines.
+#: A fact about upstream, not what we speak -- see ahp_protocol.versions.
 UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS: Final[tuple[str, ...]] = {tuple(supported)!r}
 
 #: Every action's wire string, from `export const enum ActionType`.

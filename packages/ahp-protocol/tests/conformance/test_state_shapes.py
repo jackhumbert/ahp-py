@@ -8,7 +8,7 @@ all -- and a channel with no reducer keeps receiving actions while its state
 freezes. Nothing raises. Nothing logs.
 
 The corpus makes the shape classifier free to verify: every fixture declares the
-reducer it belongs to, so 368 fixtures are 368 cases written by neither peer.
+reducer it belongs to, so 372 fixtures are 372 cases written by neither peer.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from ahp_protocol.reducers import REDUCERS
 #: should be noticed rather than absorbed.
 EXPECTED_PER_REDUCER = {
     "root": 14,
-    "session": 96,
-    "chat": 183,
+    "session": 98,
+    "chat": 185,
     "terminal": 19,
     "changeset": 25,
     "resourceWatch": 2,
@@ -55,7 +55,7 @@ def test_every_fixture_classifies_to_its_declared_reducer() -> None:
         "fixtures whose initial state carries no discriminating key:\n" + "\n".join(unclassified)
     )
     assert dict(counts) == EXPECTED_PER_REDUCER
-    assert sum(counts.values()) == 368
+    assert sum(counts.values()) == 372
 
 
 def test_every_classification_names_a_real_reducer() -> None:

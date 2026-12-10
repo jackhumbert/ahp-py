@@ -48,12 +48,11 @@ def test_every_offered_version_is_covered_by_the_pin() -> None:
     pin's own list must stay within what upstream declares, so a widened
     `DEFAULT_SUPPORTED_VERSIONS` is a vendoring decision, not a typo.
 
-    One named exception: `1.1.0` is tagged upstream and the pinned tables
-    are past it (`UPSTREAM_PROTOCOL_VERSION`), but upstream's own constant
-    still lists only `1.0.0` and `0.9.0`. Listed exactly, so the next pin
-    bump has to decide again."""
+    No exception at this pin: upstream's constant leads with its development
+    version since #771, so the two lists agree. `ahead` stays, empty, so
+    the next pin bump that puts the pin ahead of upstream has to name it."""
     assert set(ClientConfig().protocol_versions) <= set(DEFAULT_SUPPORTED_VERSIONS)
-    ahead = {"1.1.0"}
+    ahead: set[str] = set()
     assert set(DEFAULT_SUPPORTED_VERSIONS) - set(UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS) == ahead
     pinned = parse_version(UPSTREAM_PROTOCOL_VERSION)
     assert pinned is not None

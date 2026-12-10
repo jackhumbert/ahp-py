@@ -10,6 +10,13 @@ Every release states the protocol versions it speaks.
 
 - `share_session`, `unshare_session` and `session_grants` on the commands mixin, and `Client.supports_session_sharing` (and `AhpClient.supports_session_sharing`) read from the initialize `_meta`.
 
+### Changed — upstream `main` @ `18ff150a`: 1.2.0 offered first
+
+- The default offer is `1.2.0, 1.1.0, 1.0.0, 0.9.0`, so a 1.2.0 host negotiates `1.2.0`.
+- `chat/repositoriesChanged` is mirrored (the reducer is `ahp-protocol`'s) and, like
+  `chat/changesetsChanged`, raises no turn event. This client does not declare
+  `repositoryChangesets`, so hosts keep sending it static changesets.
+
 ### Added — `validate_automation` (upstream `main` @ `22202f65`)
 
 - A wrapper for the new `validateAutomation` command, which makes 35. It goes out on
@@ -37,10 +44,10 @@ Every release states the protocol versions it speaks.
   `deferredTurns`, so a host sends it full turns. The mirror reduces `chat/turnsMaterialized`
   and can bind `search`.
 
-### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
+### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.2.0 and 1.1.0 offered, 0.8.0 and older refused
 
-- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,
-  0.9.0`. A host that can only answer `0.8.0`, `0.7.0` or `0.6.0` can no longer be connected to.
+- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.2.0, 1.1.0,
+  1.0.0, 0.9.0`. A host that can only answer `0.8.0`, `0.7.0` or `0.6.0` can no longer be connected to.
 
 ### Changed — docs
 

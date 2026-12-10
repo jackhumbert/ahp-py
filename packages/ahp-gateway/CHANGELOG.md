@@ -41,10 +41,10 @@ Every release states the protocol versions it speaks.
   the root channel is echoed with a `rejectionReason` rather than dropped.
 - `fetchDeferredTurns` counts as a read for the run access check, like `fetchTurns`.
 
-### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.1.0 offered, 0.8.0 and older refused
+### Changed — `ahp-protocol ~= 0.2.0`: protocol 1.2.0 and 1.1.0 offered, 0.8.0 and older refused
 
-- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.1.0, 1.0.0,
-  0.9.0`. A client or host that offers only `0.8.0`, `0.7.0` or `0.6.0` is refused with `-32005`.
+- The pin moves to `ahp-protocol ~= 0.2.0`, whose `DEFAULT_SUPPORTED_VERSIONS` is `1.2.0, 1.1.0,
+  1.0.0, 0.9.0`. A client or host that offers only `0.8.0`, `0.7.0` or `0.6.0` is refused with `-32005`.
 
 ### Added — per-chat agents (upstream `c301d494`)
 

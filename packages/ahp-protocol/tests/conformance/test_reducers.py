@@ -65,13 +65,13 @@ def _ids(fixtures: list[ReducerFixture]) -> list[str]:
 
 def test_corpus_is_intact() -> None:
     """Pin the corpus shape so a pin bump that changes it is noticed."""
-    assert len(ALL_FIXTURES) == 368
+    assert len(ALL_FIXTURES) == 372
     counts: dict[str, int] = {}
     for fixture in ALL_FIXTURES:
         counts[fixture.reducer] = counts.get(fixture.reducer, 0) + 1
     assert counts == {
-        "chat": 183,
-        "session": 96,
+        "chat": 185,
+        "session": 98,
         "terminal": 19,
         "changeset": 25,
         "annotations": 10,
@@ -86,7 +86,7 @@ def test_corpus_is_intact() -> None:
 
 def test_scope_split_is_explicit() -> None:
     """State plainly how much of the corpus we run, so it cannot drift silently."""
-    assert len(SCOPED) == 368, "the whole corpus is in scope"
+    assert len(SCOPED) == 372, "the whole corpus is in scope"
     assert len(UNSCOPED) == 0
     assert {f.reducer for f in UNSCOPED} == OUT_OF_SCOPE
 

@@ -136,7 +136,7 @@ mirror, which binds any of them by name at registration. The TypeScript
 | `session` | ✅ | ✅ |
 | `terminal` | ✅ | ✅ |
 
-## Client-dispatchable actions (51 of 115)
+## Client-dispatchable actions (51 of 117)
 
 Enumerated from the generated `IS_CLIENT_DISPATCHABLE` table.
 

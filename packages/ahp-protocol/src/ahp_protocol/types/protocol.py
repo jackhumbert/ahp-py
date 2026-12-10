@@ -50,6 +50,7 @@ __all__ = [
     "McpServerAuthenticateTarget",
     "MultipleChatProvidersCapability",
     "ReasoningResponsePart",
+    "Repository",
     "SessionChatSummary",
     "SessionStatus",
     "SessionSummary",
@@ -261,6 +262,25 @@ class ChatState(TypedDict):
     _meta: NotRequired[dict[str, Any]]
 
 
+class Repository(TypedDict):
+    """A Git repository a session or chat works in (1.2.0, unreleased).
+
+    Listed in ``SessionState.repositories`` and ``ChatState.repositories``,
+    each replaced whole by ``session/repositoriesChanged`` and
+    ``chat/repositoriesChanged``. A client that declared
+    ``ClientCapabilities.repositoryChangesets`` expands the ``{repositoryId}``
+    variable of a ``branch`` or ``uncommitted`` changeset template with ``id``.
+    """
+
+    #: Opaque, host-issued, stable across restarts and worktree moves, never
+    #: reused within a session. MUST NOT contain ``/``: it is spliced into a
+    #: changeset URI path.
+    id: str
+    #: The current root (the worktree root inside a worktree). Clients MUST
+    #: NOT use it as an identity -- it moves while ``id`` does not.
+    root: URI
+
+
 class ChatMovedAction(TypedDict):
     """Dispatched by the host on the chat channel after a cross-session move."""
 
@@ -337,6 +357,19 @@ def _is_byte_count(value: Any, path: str) -> list[str]:
         return problems
     return [] if value >= 0 else [f"{path}: expected a non-negative integer, got {value!r}"]
 
+
+def _is_repository_id(value: Any, path: str) -> list[str]:
+    """``Repository.id``: a string that "MUST NOT contain `/`"."""
+    problems = is_string(value, path)
+    if problems:
+        return problems
+    return [] if "/" not in value else [f"{path}: a repository id must not contain '/'"]
+
+
+_REPOSITORY = ObjectSpec(
+    "Repository",
+    (Field("id", True, _is_repository_id), Field("root", True, is_string)),
+)
 
 _POSITION = ObjectSpec(
     "Position",
@@ -877,8 +910,9 @@ _INITIALIZE_PARAMS = ObjectSpec(
         Field("channel", True, is_string),
         Field("protocolVersions", True, array_of(is_string)),
         Field("clientId", True, is_string),
-        # Presence-only members (`mcpApps`, 1.2.0's `deferredTurns`): an empty
-        # object is the capability, so `{}` must survive.
+        # Presence-only members (`mcpApps`, 1.2.0's `deferredTurns` and
+        # `repositoryChangesets`): an empty object is the capability, so `{}`
+        # must survive.
         Field("capabilities", False, is_object),
     ),
 )
@@ -1013,6 +1047,7 @@ SPECS: Final[dict[str, Spec]] = {
         _REASONING_RESPONSE_PART,
         _RECONNECT_PARAMS,
         _RECONNECT_RESULT,
+        _REPOSITORY,
         _DIRECTORY_ENTRY,
         _FETCH_DEFERRED_TURNS_PARAMS,
         _VALIDATE_AUTOMATION_PARAMS,

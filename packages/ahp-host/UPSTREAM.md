@@ -21,11 +21,11 @@ be able to arrive as a patch upgrade.
 | Field | Value |
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
-| Spec ref | `main`, 38 first-parent commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
-| Spec commit | `22202f65f893fd4b559e78826c5aed003db85fa7` |
+| Spec ref | `main`, 45 first-parent commits past the `spec/v1.1.0` tag; `main` declares `1.2.0` |
+| Spec commit | `18ff150af9ebb42cfa803d6df2ac948970436527` |
 | Working revision read during research | `bd27d354b39c1b2090fbcc6db392d406b743280c` (2026-07-31) |
-| **Protocol version negotiated on the wire** | **`1.1.0`** (we offer `1.1.0, 1.0.0, 0.9.0`); a `1.2.0` offer is accepted under `^1.0.0` |
-| Conformance corpus | with the dependency, vendored there from `main` @ `22202f65` → `types/test-cases/` |
+| **Protocol version negotiated on the wire** | **`1.2.0`** (we offer `1.2.0, 1.1.0, 1.0.0, 0.9.0`); the npm `1.1.0` client offers only `1.1.0` and gets it |
+| Conformance corpus | with the dependency, vendored there from `main` @ `18ff150a` → `types/test-cases/` |
 | Reference client for interop tests | `@microsoft/agent-host-protocol@1.1.0` (npm, published 2026-11-13) |
 
 ### The interop client negotiates the wire version again
@@ -35,20 +35,25 @@ preferred wire version by a MINOR, until npm caught up with `spec/v0.7.0`; the
 two moving together at `1.0.0`; and then the client trailing again once
 `spec/v1.1.0` was tagged and npm still had only `1.0.0`. npm published
 `@microsoft/agent-host-protocol@1.1.0` on 2026-11-13. This host
-prefers **`1.1.0`**, so `tests/interop/` negotiates `1.1.0`.
+prefers **`1.2.0`**, upstream's unreleased development version, and the npm
+client offers `1.1.0` alone, so `tests/interop/` negotiates `1.1.0`.
 
 That takes the driver offering what upstream's own client runtime offers,
 `[PROTOCOL_VERSION]` (`clients/typescript/src/client/hosts/runtime.ts`). The
-package's `SUPPORTED_PROTOCOL_VERSIONS` is still `1.0.0, 0.9.0`, the released
-baselines, and a driver offering that list would negotiate `1.0.0` against any
-1.1.0 build. `1.1.0` leads our list because the tables cover it. `0.8.0`,
+npm 1.1.0 package's `SUPPORTED_PROTOCOL_VERSIONS` is `1.0.0, 0.9.0`, the released
+baselines, and a driver offering that list negotiates `1.0.0`. Upstream fixed
+that on `main` (#771): the list is now `1.2.0, 1.1.0, 1.0.0, 0.9.0`, led by
+`PROTOCOL_VERSION`, so a client built from `main` that offers it negotiates
+`1.2.0` here. `1.2.0` leads our list for
+the same reason, and because the pinned tables are the 1.2.0 ones. `0.8.0`,
 `0.7.0` and `0.6.0` had their one release of grace after upstream 1.0.0 dropped
 them and are no longer offered: a peer that offers only those is refused with
 `-32005`. That includes the VS Code 1.131 build in
 `tests/integration/test_vscode_trace.py`, which offered `0.7.0` alone.
 
 Negotiation follows the spec's caret rule since 1.0.0: the highest offered
-version inside `^1.0.0` or `^0.9.0` wins and
+version inside the caret range of any offered baseline (`^1.2.0`, `^1.1.0`,
+`^1.0.0`, `^0.9.0`) wins and
 is returned verbatim, so a `1.4.0` client is accepted and told `1.4.0`. A
 malformed entry anywhere in `protocolVersions` is answered `-32602`.
 

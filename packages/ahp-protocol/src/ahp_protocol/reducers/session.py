@@ -431,17 +431,19 @@ def session_reducer(state: Any, action: Mapping[str, Any]) -> Any:
     if action_type == "session/activityChanged":
         return assign({**state}, "activity", get(action, "activity"))
 
-    if action_type == "session/changesetsChanged":
-        # Upstream destructures the key out and re-adds it only when
-        # `action.changesets` is truthy, so an explicit null CLEARS the key
+    if action_type in ("session/changesetsChanged", "session/repositoriesChanged"):
+        # Upstream destructures the key out and re-adds it only when the
+        # action's value is truthy, so an explicit null CLEARS the key
         # (fixture 146 pins that: `"changesets": null` in, no key out) --
         # `assign` would write the null through. JS truthiness, not Python's:
-        # an empty array is truthy there and sets an empty catalogue.
-        changesets = get(action, "changesets")
+        # an empty array is truthy there and sets an empty list, which for
+        # `repositories` means "the session has none", not "not reported".
+        key = "changesets" if action_type == "session/changesetsChanged" else "repositories"
+        value = get(action, key)
         next_state = {**state}
-        next_state.pop("changesets", None)
-        if truthy(changesets):
-            next_state["changesets"] = changesets
+        next_state.pop(key, None)
+        if truthy(value):
+            next_state[key] = value
         return next_state
 
     if action_type == "session/configChanged":
