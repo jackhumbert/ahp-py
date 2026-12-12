@@ -141,7 +141,12 @@ class TestLifecycle:
         await asyncio.wait_for(process.wait(), timeout=10)
         await asyncio.sleep(0.3)
 
-        alive = subprocess.run(["ps", "-p", grandchild], capture_output=True).returncode == 0
+        # A killed grandchild is reparented to pid 1 and lingers as a zombie
+        # until that reaps it. In a container whose pid 1 is not an init
+        # (no tini, no --init) that is never, and `ps -p` still lists it.
+        # A zombie runs nothing, so it counts as gone.
+        ps = subprocess.run(["ps", "-o", "stat=", "-p", grandchild], capture_output=True, text=True)
+        alive = ps.returncode == 0 and not ps.stdout.strip().startswith("Z")
         assert not alive, f"pid {grandchild} outlived its terminal"
 
     async def test_descriptors_are_not_leaked(self) -> None:
