@@ -9403,6 +9403,9 @@ class Host:
             pinned = self._pin_chat_attachments(message)
             if pinned is not message:
                 action = {**action, "message": pinned}
+        answer_meta: dict[str, Any] | None = None
+        if action.get("type") == "chat/toolCallConfirmed" and "_meta" in action:
+            action, answer_meta = self._screened_confirmation(channel, action)
         if (
             self._draining
             and action.get("type") == "chat/turnStarted"
@@ -9446,12 +9449,44 @@ class Host:
             # run still open would be left without its duration.
             await self._finish_reasoning(channel)
         await self._publish_dispatched(connection, channel, action, origin)
-        await self._react(channel, action, connection)
+        await self._react(channel, action, connection, answer_meta=answer_meta)
         session = self._session_for(channel)
         if session is not None:
             if action.get("type") == "chat/isReadChanged" and action.get("isRead") is True:
                 await self._roll_up_read(session)
             await self._mirror_summary(session)
+
+    def _screened_confirmation(
+        self, channel: str, action: Mapping[str, Any]
+    ) -> tuple[Mapping[str, Any], dict[str, Any] | None]:
+        """A client's `chat/toolCallConfirmed` with its `_meta` made safe to sequence.
+
+        The reducer replaces a call's `_meta` with the action's, and the result is state every
+        subscriber sees and every replay carries. So the action is rewritten before it is
+        published: this library's ``ahp-py/`` keys are dropped from the client's keys, and the
+        call's own `_meta` (the agent's request keys, say) is kept and wins a clash, so a client
+        can neither hide nor fake what renderers read. Returns the action and the client's
+        screened keys alone, which are what the provider is given.
+        """
+        raw = action.get("_meta")
+        kept = (
+            {k: v for k, v in raw.items() if isinstance(k, str) and not k.startswith("ahp-py/")}
+            if isinstance(raw, Mapping)
+            else {}
+        )
+        existing: Mapping[str, Any] = {}
+        state = self.sequencer.state_of(channel)
+        active = state.get("activeTurn") if isinstance(state, Mapping) else None
+        for part in (active.get("responseParts") or []) if isinstance(active, Mapping) else []:
+            call = part.get("toolCall") if isinstance(part, Mapping) else None
+            if isinstance(call, Mapping) and call.get("toolCallId") == action.get("toolCallId"):
+                found_meta = call.get("_meta")
+                existing = found_meta if isinstance(found_meta, Mapping) else {}
+        rewritten = {k: v for k, v in action.items() if k != "_meta"}
+        merged = {**kept, **existing}
+        if merged:
+            rewritten["_meta"] = merged
+        return rewritten, kept or None
 
     async def _publish_dispatched(
         self,
@@ -9753,8 +9788,12 @@ class Host:
         action: Mapping[str, Any],
         connection: Connection | None = None,
         copies: Mapping[str, PluginCopy] | None = None,
+        answer_meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Side effects a client action triggers on the agent.
+
+        *answer_meta* is a confirming client's screened `_meta`: the action's own is already
+        merged with the call's.
 
         *copies* are the plugins captured for an automation action.
         """
@@ -9885,17 +9924,8 @@ class Host:
                     }
                     if "editedToolInput" in action:
                         payload["toolInput"] = action["editedToolInput"]
-                    answer_meta = action.get("_meta")
-                    if isinstance(answer_meta, Mapping):
-                        # A client's own `_meta` is the provider's to see, minus this
-                        # library's namespace, which no client may put on an agent's side.
-                        kept = {
-                            k: v
-                            for k, v in answer_meta.items()
-                            if isinstance(k, str) and not k.startswith("ahp-py/")
-                        }
-                        if kept:
-                            payload["_meta"] = kept
+                    if answer_meta:
+                        payload["_meta"] = dict(answer_meta)
                     outcome = RequestOutcome(
                         response="accept" if approved is not False else "decline",
                         payload=payload,

@@ -16,7 +16,7 @@ versions each release speaks.
   so clients see it on the pending call (it is state, so it replays and is in the
   `session/inputNeeded` mirror). `ToolConfirmationOutcome.meta` is the `_meta` the answering client
   put on `chat/toolCallConfirmed`, without its `ahp-py/` keys, `None` when there is none; it is
-  live only and untrusted. Who may confirm is unchanged: an action the policy or the park refuses
+  live only and untrusted. The host rewrites a client's `chat/toolCallConfirmed` before sequencing it: `ahp-py/` keys are dropped and the call's existing `_meta` (the agent's request keys) is kept and wins a clash, so the state every subscriber and late joiner sees cannot be hidden or faked by the confirming client. Who may confirm is unchanged: an action the policy or the park refuses
   never reaches the provider. `tests/integration/test_confirmation_meta.py`.
 
 ### Added — an agent's `_meta` and updates reach clients (`ReportsAgentMeta`)

@@ -95,7 +95,7 @@ host decides what to do with it: `ahp-host-acp` hands it to the agent only when 
 `ToolCallReady.meta` is the request's `_meta` (what the agent attached to its question).
 `approve(meta={...})` and `deny(meta={...})` put a mapping on the answer's `_meta`; a host hands it
 to the agent's provider, and `ahp-host-acp` passes it to the agent only when its embedder set
-`forward_meta`. It is also the call's `_meta` in state, so every client sees it.
+`forward_meta`. The host merges it into the call's `_meta` in state (the agent's keys win a clash, `ahp-py/` keys are dropped), so every client sees it.
 
 ### Structured results
 

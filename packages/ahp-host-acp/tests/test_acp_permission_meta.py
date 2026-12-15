@@ -12,12 +12,13 @@ from typing import Any
 from ahp_client import Client, Delta, ToolCallReady, connect
 from ahp_host import Host, LoopbackSingleUserPolicy
 from ahp_host.core.policies import Grantee, OwnedSessionPolicy, principal_from_header
+from ahp_host.provider.base import ReportsAgentMeta, UserMessage
 from ahp_protocol.channels import ROOT_URI
 from ahp_protocol.transport import memory_pair
 
 from ahp_host_acp.provider import AcpProvider, AgentSpec
 
-from .fakes import FAKE_AGENT
+from .fakes import FAKE_AGENT, RecordingSink, context
 from .hosting import Wire, open_session, shut, state, text_of
 
 ASKED = {"check": "shell", "nonce": "n-1", "secret": "s"}
@@ -208,3 +209,16 @@ async def test_a_client_that_may_not_confirm_cannot_put_meta_on_the_answer(tmp_p
         await shut(host, bob, bob_serving)
         await shut(host, alice, alice_serving)
     assert report == {"chose": "once", "meta": None}
+
+
+async def test_a_sink_that_is_not_reports_agent_meta_gets_no_request_meta(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, forward_agent_meta=True)
+    session = await provider.create_session(context(tmp_path / "ws"))
+    sink = RecordingSink()
+    try:
+        await session.send_user_message(UserMessage(text="permmeta"), sink)
+    finally:
+        await session.aclose()
+    assert not isinstance(sink, ReportsAgentMeta)
+    [asked] = sink.confirmations
+    assert asked.meta is None

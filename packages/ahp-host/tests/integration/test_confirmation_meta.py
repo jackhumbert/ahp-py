@@ -9,6 +9,7 @@ its ``ahp-py/`` keys, and only from a client the policy lets dispatch the action
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -146,14 +147,26 @@ async def test_request_meta_is_on_the_call_and_decision_meta_reaches_the_provide
         assert entry["toolCall"]["_meta"] == {"own": 1, **_ASKED}
         assert owner.actions(chat, "chat/toolCallReady")[0]["_meta"] == {"own": 1, **_ASKED}
 
-        await owner.dispatch(chat, _confirm(_meta=_DECISION))
+        # The client also tries to overwrite the agent's key and to plant a library key.
+        await owner.dispatch(chat, _confirm(_meta={**_DECISION, "check": "forged"}))
         assert await owner.until(lambda: finished(host, chat, "t1")), state(host, chat)
+        expected = {"own": 1, **_ASKED, "choice": "once", "note": {"k": 1}}
+        assert _call(host, chat)["_meta"] == expected
+        late, late_serving = await _connect(host, "alice")
+        try:
+            snapshot = await late.request("subscribe", {"channel": chat})
+        finally:
+            await late.close()
+            late_serving.cancel()
+        assert "n-1" in json.dumps(snapshot), "the snapshot should hold the call"
+        assert "ahp-py/origin" not in json.dumps(snapshot)
+        assert "forged" not in json.dumps(snapshot)
     finally:
         await owner.close()
         serving.cancel()
         await host.aclose()
     assert provider.confirmation is not None
-    assert provider.confirmation.meta == {"choice": "once", "note": {"k": 1}}
+    assert provider.confirmation.meta == {"choice": "once", "note": {"k": 1}, "check": "forged"}
 
 
 async def test_no_meta_is_none_on_both_sides() -> None:
@@ -226,3 +239,37 @@ async def test_a_client_that_may_not_confirm_cannot_inject_meta() -> None:
         await host.aclose()
     assert provider.confirmation is not None
     assert provider.confirmation.meta is None
+
+
+async def test_a_client_with_no_grant_cannot_confirm_or_inject() -> None:
+    policy = OwnedSessionPolicy(principal_from_header("x-user"))
+    provider = AskingProvider()
+    host = Host(provider, policy)
+    alice, alice_serving = await _connect(host, "alice")
+    carol, carol_serving = await _connect(host, "carol")
+    try:
+        response = await alice.request("createSession", {"channel": _URI, "provider": "echo"})
+        assert "error" not in response, response
+        assert await alice.until(lambda: state(host, _URI).get("lifecycle") == "ready")
+        await alice.request("subscribe", {"channel": _URI})
+        chat = state(host, _URI)["defaultChat"]
+        await alice.request("subscribe", {"channel": chat})
+        await alice.dispatch(chat, turn_started("t1"))
+        assert await alice.until(
+            lambda: any(
+                e.get("kind") == "toolConfirmation"
+                for e in state(host, _URI).get("inputNeeded") or []
+            )
+        )
+        refused = await carol.request("subscribe", {"channel": chat})
+        assert "error" in refused
+        await carol.dispatch(chat, _confirm(_meta={"choice": "forged"}))
+        await asyncio.sleep(0.3)
+        assert provider.confirmation is None
+        assert _call(host, chat)["status"] == "pending-confirmation"
+        assert "forged" not in json.dumps(_call(host, chat))
+    finally:
+        for wire, serving in ((alice, alice_serving), (carol, carol_serving)):
+            await wire.close()
+            serving.cancel()
+        await host.aclose()

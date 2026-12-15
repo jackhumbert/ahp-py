@@ -436,7 +436,7 @@ directions are opt-in and use the options above:
 `ahp-py/` keys are dropped both ways, and a client the policy does not let confirm cannot send any,
 since the host refuses its action before the provider is told. The request's `_meta` also needs a
 sink that implements `ReportsAgentMeta`. The decision's `_meta` is live only to the agent; the
-reducer also keeps it as the confirmed call's `_meta`, as it does for any client's action.
+host also merges its screened keys into the confirmed call's `_meta` (state), where the agent's request keys win a clash.
 
 ## What the agent sends back
 

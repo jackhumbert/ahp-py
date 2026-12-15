@@ -878,7 +878,7 @@ says reaches every subscriber of the chat: relay it only as the embedder chose.
 
 `ToolConfirmation.meta` goes on `chat/toolCallReady` as its `_meta` (merged over the call's, replayed
 with the state), and `ToolConfirmationOutcome.meta` returns what the answering client put on
-`chat/toolCallConfirmed` (live only, `ahp-py/` keys dropped, untrusted). Only a client the policy lets
+`chat/toolCallConfirmed` (live only, `ahp-py/` keys dropped, untrusted). The host merges those keys into the call's `_meta` in state, where the call's existing keys win a clash. Only a client the policy lets
 confirm can send it.
 
 ### A request's `_meta` for the provider
