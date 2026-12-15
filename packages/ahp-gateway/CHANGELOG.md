@@ -6,6 +6,11 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Fixed — terminals and resource watches on a fleet
+
+- `createTerminal` claims its client-chosen channel for the node that takes it, so the pipelined `subscribe` routes there without asking every node; one that names no node goes to the default node instead of being refused with "cannot tell which node". A client-named non-root `createResourceWatch` channel is claimed the same way.
+- `resourceMove` and `resourceCopy` route by `source` and `destination`; one across two nodes is refused with `-32602` naming both nodes, rather than misrouting.
+
 ### Fixed — a `dispatchAction` for a node that is down is rejected
 
 - A surface's `dispatchAction` on a channel whose node is known but not connected was dropped silently, leaving the surface's optimistic prediction applied. It is now echoed back with a `rejectionReason` naming the node. An action on a channel no node owns is still ignored without an echo, as the spec requires.

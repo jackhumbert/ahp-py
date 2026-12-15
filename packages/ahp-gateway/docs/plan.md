@@ -228,6 +228,18 @@ own link to every node, so the node's creator-only rule for an `x-model-response
 channel is a rule about one surface, not about the gateway; no sharing grant
 reaches it, as it is not a session.
 
+`createTerminal` claims its client-chosen terminal `channel` for the node that takes
+it, before the request goes out, so the pipelined `subscribe` routes there with no
+asking of every node. The node is the one its `cwd` names; with none named it goes to
+the default node (`_default_node`), as the session-config questions do, rather than
+being refused. `createResourceWatch` routes by the node its `uri` names (its own
+`channel` is `ahp-root://`, which is merged and never routed by); the watch channel
+the node assigns is learned from the result, and a client-named non-root `channel` is
+claimed like a terminal's. `source` and `destination` count as file URIs for routing,
+so `resourceMove` and `resourceCopy` go to the node both name, and one whose ends are
+on two nodes is refused (`-32602`, "request names files on more than one node"): no
+node can reach the other's files.
+
 `createChat`, `disposeChat`, `moveChat`, `invokeChangesetOperation` and every
 client action (`chat/turnResume`, `chat/toolCallConfirmed` with its
 `selectedOptionId`, `reasonMessage` and `userSuggestion`) route generically by

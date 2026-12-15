@@ -141,7 +141,18 @@ _CHANNEL_KEYS: Final = ("channel", "resource", "session", "sessionResource", "ch
 #: Channels every node has its own copy of, merged here rather than routed.
 _MERGED: Final = frozenset({ROOT_URI, AUTOMATIONS_URI})
 #: Params whose value may be a file URI naming its node.
-_FILE_KEYS: Final = ("uri", "root", "cwd", "workingDirectory", "channel", "resource")
+#: `source` and `destination` are the two ends of `resourceCopy` and `resourceMove`; where
+#: they are not URIs (`moveChat`'s are objects) they name no node here.
+_FILE_KEYS: Final = (
+    "uri",
+    "root",
+    "cwd",
+    "workingDirectory",
+    "channel",
+    "resource",
+    "source",
+    "destination",
+)
 #: The subset of those that is a folder for a new session (`client_files="refuse"`).
 _FOLDER_KEYS: Final = ("uri", "root", "cwd", "workingDirectory")
 #: Schemes a host serves its own files under (ahp-host's `node/roots.py`), so a
@@ -536,6 +547,10 @@ class _SurfaceConnection:
         if node_id is None and method == "listAutomationTriggerDefinitions":
             # The same question for an automation's template.
             node_id = self._default_node(params.get("provider"), automations=True)
+        if node_id is None and method == "createTerminal":
+            # A terminal with no folder naming a node: the default node, as for
+            # the session-config questions, rather than a refusal.
+            node_id = self._default_node(params.get("provider"))
         if node_id is None:
             # Nothing in the request names a node, and more than one could
             # answer it. Guessing would run the command somewhere the surface
@@ -551,6 +566,14 @@ class _SurfaceConnection:
             # enforces "creator only"; the claim makes the pipelined `subscribe` that
             # follows route to the same node on a fleet.
             self.owners.claim(node_id, {params["channel"]})
+        if method in ("createTerminal", "createResourceWatch"):
+            chosen = params.get("channel")
+            if isinstance(chosen, str) and canonical_channel(chosen) not in _MERGED:
+                # A terminal's channel is client-chosen: claimed before the
+                # request so the pipelined `subscribe` routes to the same node.
+                # A watch's is receiver-assigned (learned from the result), but
+                # one a client names is claimed the same way.
+                self.owners.claim(node_id, {chosen})
         if method == "moveChat":
             self._check_move(node_id, params)
         return await self._call(node_id, method, params)
