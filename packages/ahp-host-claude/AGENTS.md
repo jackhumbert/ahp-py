@@ -16,7 +16,10 @@ server's AGENTS.md requires ("Adding a provider adapter").
   `edits.py` (edit previews, per-call diffs, changesets), `transcripts.py`
   (another chat's turns as text), `background.py` (tasks and subagent worker
   chats), `client_tools.py`, `remote_control.py` (control requests the SDK
-  does not wrap), `claude_ai.py` (claude.ai mirrors). `LocalClaudeSession` in
+  does not wrap), `claude_ai.py` (claude.ai mirrors), `model_responses.py` (`ext-model-responses`:
+  one-off model calls, each one SDK query with Claude Code's own system
+  prompt, tools and settings switched off; the docstring records what the CLI
+  still adds to the request). `LocalClaudeSession` in
   `provider.py` is a session this host runs, and also each of its other chats
   (`_parent` set, held in the default chat's `_chats`); a mirror is a plain
   `ClaudeSession`, which lacks what only a local Claude Code can do (truncate,
@@ -55,6 +58,11 @@ server's AGENTS.md requires ("Adding a provider adapter").
   (`claude_agent_sdk/_bundled/claude`): `strings` it and search for the
   control request or message schema (`subtype:R("...")`).
 - Tests use a fake SDK client (`tests/fakes.py`); no network, no subprocess.
+  The one exception is `tests/test_model_responses.py`'s `test_cli_*`: they run
+  the CLI the SDK bundles against a local fake Messages API
+  (`tests/fake_anthropic.py`, loopback only) and assert on the request body it
+  sent, because what the model is given is the extension's contract. They skip
+  with a reason when the bundled CLI is absent.
 - Conventional commits; `CHANGELOG.md` under `[Unreleased]`.
 
 ## Keep it generic

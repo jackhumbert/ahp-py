@@ -49,6 +49,8 @@ from ahp_host.provider.base import (
     HostTool,
     IdentifiesTurn,
     ModelInfo,
+    ModelResponseRequest,
+    ModelResponseSink,
     ResolvesInput,
     SessionDescription,
     SessionDirectory,
@@ -84,6 +86,7 @@ from ahp_host_claude import (
     customizations,
     edits,
     history,
+    model_responses,
     questions,
     show_image,
 )
@@ -3636,17 +3639,38 @@ class ClaudeProvider:
 
     @property
     def agent(self) -> AgentInfo:
+        # `x-modelResponses` on every model, and the Haiku-class one (if offered)
+        # as `x-utilityModel`; none is hidden. See `model_responses.py`.
+        models = model_responses.advertise(self._models)
         return AgentInfo(
             provider=self.provider_id,
             display_name=self._display_name,
             description="Claude Code, running on this machine as its user.",
-            models=self._models,
+            models=models,
+            meta=model_responses.utility_meta(models),
             capabilities={
                 "multipleWorkingDirectories": dict(WORKING_DIRECTORIES_CAPABILITY),
                 # A conversation per chat; a fork or side chat copies its
                 # source's (`LocalClaudeSession.chat_opened`).
                 "multipleChats": {"fork": True, "sideChat": True},
             },
+        )
+
+    async def validate_model_response(self, request: ModelResponseRequest) -> None:
+        """Refuse a call Claude cannot take: `toolMode` ``required``, an unusable input."""
+        await self._ensure_discovered()
+        model_responses.validate(request, self._models)
+
+    async def run_model_response(
+        self, request: ModelResponseRequest, sink: ModelResponseSink
+    ) -> None:
+        """One-off model call outside any chat (`ext-model-responses`)."""
+        await self._ensure_discovered()
+        await model_responses.run(
+            request,
+            sink,
+            state_dir=self._state_dir if self._state_dir is not None else DEFAULT_STATE,
+            models=self._models,
         )
 
     def _remote_control(self, value: Any) -> bool:

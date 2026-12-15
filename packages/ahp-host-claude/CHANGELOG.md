@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Added — one-off model calls (`ext-model-responses`)
+
+- The provider implements `RunsModelResponses`: `x-createModelResponse` is answered with one Claude
+  Agent SDK query whose system prompt is the client's system text (never Claude Code's), with no
+  built-in tools, no CLAUDE.md, settings, skills, plugins or MCP servers, and only the request's
+  tools (as `mcp__client__<name>`), which are reported back as `toolCall` parts and never run.
+  Streaming text and reasoning, usage, stop reasons and typed errors (`rateLimited`,
+  `quotaExceeded`) map to the response channel. `maxOutputTokens` is honoured.
+- `toolMode` `required` is refused with `InvalidParams` (the SDK has no `tool_choice`); so is a
+  history Claude cannot take (a tool call with no result, a non-image `data` part).
+- A response's `continuation` names the Claude conversation: a follow-up resumes a fork of it and
+  sends only the new message; a history without one is replayed as a synthetic transcript.
+  Conversations stored for these calls live in `<state>/ahp-model-responses` and are never listed
+  as sessions; those older than 24 hours are deleted.
+- Every model advertises `_meta['x-modelResponses']`; `AgentInfo._meta['x-utilityModel']` is the
+  Haiku-class model, when the account offers one. No model is hidden.
+- What the CLI still adds to the model's request (a one-line system prefix and `<system-reminder>`
+  blocks for environment, model, token budget and date) is recorded in `model_responses.py`.
+- Tests run the SDK's bundled CLI against a local fake Messages API and assert on the recorded
+  request body; they skip with a reason when the CLI is absent.
+
 ### Notes — `resultMetadata` is not wired (upstream `c301d494`)
 
 - Checked the installed Claude Agent SDK (0.2.160): `ToolResultBlock` is `tool_use_id`, `content`

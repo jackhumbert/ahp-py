@@ -17,6 +17,13 @@ Status: pre-alpha.
   what they do: Claude's own description of a shell command while it runs
   (the command itself is in the call's input), then "Ran `…`", "Read a.py",
   "Edited core.py" and so on once it finishes.
+- **One-off model calls** (`x-createModelResponse`, upstream's `ext-model-responses`): a
+  stateless call to one of Claude's models outside any chat. The model sees only what the client
+  sent (its system text, messages and tools), not Claude Code's own prompt, tools or settings;
+  a tool call goes back to the client as a `toolCall` part and is never run here. `toolMode`
+  `required` is refused (the Agent SDK cannot force a tool). The CLI still adds a one-line
+  system prefix and a few `<system-reminder>` blocks (environment, model, date); see
+  `model_responses.py`. The Haiku-class model, when offered, is `x-utilityModel`.
 - **Token usage per turn**, shaped for a context gauge: `inputTokens` is the
   prompt of the turn's last request, cached parts included - how full the
   context window is - and `cacheReadTokens` the cached part of it;

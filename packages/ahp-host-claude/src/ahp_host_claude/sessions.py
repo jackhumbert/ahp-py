@@ -30,6 +30,7 @@ from claude_agent_sdk import (
     list_sessions,
 )
 
+from ahp_host_claude import model_responses
 from ahp_host_claude.roots import Roots, as_roots
 
 #: The `continueFrom` value meaning "a fresh conversation".
@@ -75,6 +76,11 @@ def describe_session(info: SDKSessionInfo, now: float | None = None) -> str:
 
 def _inside(path: str | None, roots: Roots) -> bool:
     return path is not None and path != "" and roots.contains(Path(path))
+
+
+def _is_model_response(path: str | None) -> bool:
+    """A conversation stored for a model response (`model_responses`), which is no session."""
+    return path is not None and model_responses.WORKDIR_NAME in Path(path).parts
 
 
 def _matches(info: SDKSessionInfo, query: str) -> bool:
@@ -136,7 +142,11 @@ class ClaudeCodeSessions:
         """Newest first, only those whose folder is inside the root."""
         # Reading the catalogue stats files and reads their heads: off the loop.
         found = await asyncio.to_thread(self._list)
-        inside = [info for info in found if _inside(info.cwd, self.roots)]
+        inside = [
+            info
+            for info in found
+            if _inside(info.cwd, self.roots) and not _is_model_response(info.cwd)
+        ]
         if query.strip():
             inside = [info for info in inside if _matches(info, query)]
         inside.sort(key=lambda info: info.last_modified, reverse=True)
