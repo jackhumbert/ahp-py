@@ -80,11 +80,12 @@ from ahp_client.api.terminals import (
     terminal_dimension,
 )
 from ahp_client.client import actions
-from ahp_client.client.client import AhpClient, ClientConfig
+from ahp_client.client.client import AhpClient, ClientConfig, ServerRequestHandler
 from ahp_client.client.errors import AhpClientError, RpcError
 from ahp_client.client.events import ActionEvent, ClientEvent, SessionRemoved
 from ahp_client.client.mirror import StateMirror
 from ahp_client.hosts.runtime import HostConfig, HostRuntime, TransportFactory
+from ahp_client.serve.extensions import ClientExtensions, ExtensionHandler
 from ahp_client.serve.inputs import (
     ClientToolHost,
     InputResponder,
@@ -147,6 +148,7 @@ def connect(
     reconnect: bool = True,
     resources: ResourceServer | None = None,
     redaction: bool = False,
+    extensions: ClientExtensions | Mapping[str, ExtensionHandler] | None = None,
     **host_options: Any,
 ) -> ClientContext:
     """Open a supervised connection.
@@ -172,6 +174,13 @@ def connect(
     mirror applies them and the stream yields ``PartRedacted`` /
     ``MessageRedacted``. It is folded into ``client_config``, so a config passed
     in *host_options* keeps its other fields.
+
+    *extensions* answers an agent's extension requests that the host relays to this client
+    (``ahp-py/clientExtension``): a :class:`~ahp_client.serve.ClientExtensions`, or a mapping of
+    method prefix (starting with ``_``) to an async handler taking a
+    :class:`~ahp_client.serve.ClientExtensionRequest`. Its prefixes are advertised at initialize,
+    so the host asks only for what is answered here; every other server request still goes to
+    *resources*. Also folded into ``client_config``.
     """
     from ahp_client.hosts.policy import disabled_policy
 
@@ -217,15 +226,26 @@ def connect(
         async def handler(method: str, params: Mapping[str, Any]) -> Any:
             return await served.handle(method, params)
 
+    request_handler: ServerRequestHandler | None = handler
     if redaction:
         cfg = host_options.pop("client_config", None) or ClientConfig()
         host_options["client_config"] = dataclasses.replace(cfg, redaction=True)
+
+    if extensions is not None:
+        answers = (
+            extensions if isinstance(extensions, ClientExtensions) else ClientExtensions(extensions)
+        )
+        cfg = host_options.pop("client_config", None) or ClientConfig()
+        host_options["client_config"] = dataclasses.replace(
+            cfg, ext_prefixes=tuple(dict.fromkeys((*cfg.ext_prefixes, *answers.prefixes)))
+        )
+        request_handler = answers.server_request_handler(handler)
 
     config = HostConfig(
         factory,
         label=label or (url or "host"),
         client_id=client_id,
-        server_request_handler=handler,
+        server_request_handler=request_handler,
         **host_options,
     )
     return ClientContext(HostRuntime(config))

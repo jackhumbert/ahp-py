@@ -20,6 +20,7 @@ from types import EllipsisType, TracebackType
 from typing import Any, Final, Protocol, Self
 
 from ahp_protocol.channels import ROOT_URI
+from ahp_protocol.ext.client_ext import CLIENT_EXTENSIONS_CAPABILITY, advertise
 from ahp_protocol.ext.redaction import REDACTION_CAPABILITY
 from ahp_protocol.ext.sharing import SESSION_SHARING_CAPABILITY
 from ahp_protocol.transport import Transport, TransportClosed
@@ -105,6 +106,19 @@ class ClientConfig:
     #: ``capabilities`` (``ClientCapabilities`` has no slot for it); on only
     #: because the mirror implements it (invariant 11).
     redaction: bool = False
+    #: Method prefixes (each starting with ``_``) of the agent extension requests this client
+    #: answers, advertised in ``_meta`` at ``initialize`` and ``reconnect`` so a host that relays
+    #: an agent's requests (``ahp-py/clientExtension``) may ask it. Empty advertises nothing.
+    ext_prefixes: tuple[str, ...] = ()
+
+    def meta(self) -> JsonObject | None:
+        """The ``_meta`` the handshake carries for the extensions this config opts in to."""
+        meta: JsonObject = {}
+        if self.redaction:
+            meta[REDACTION_CAPABILITY] = {}
+        if self.ext_prefixes:
+            meta[CLIENT_EXTENSIONS_CAPABILITY] = advertise(self.ext_prefixes)
+        return meta or None
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,8 +360,8 @@ class AhpClient(CommandsMixin):
         chosen_locale = locale if locale is not None else self._config.locale
         if chosen_locale is not None:
             params["locale"] = chosen_locale
-        if self._config.redaction:
-            params["_meta"] = {REDACTION_CAPABILITY: {}}
+        if (meta := self._config.meta()) is not None:
+            params["_meta"] = meta
 
         raw = await self.request("initialize", params)
         result: JsonObject = raw if isinstance(raw, dict) else {}
@@ -378,8 +392,8 @@ class AhpClient(CommandsMixin):
             "lastSeenServerSeq": last_seen_server_seq,
             "subscriptions": list(subscriptions),
         }
-        if self._config.redaction:
-            params["_meta"] = {REDACTION_CAPABILITY: {}}
+        if (meta := self._config.meta()) is not None:
+            params["_meta"] = meta
         raw = await self.request("reconnect", params)
         return raw if isinstance(raw, dict) else {}
 

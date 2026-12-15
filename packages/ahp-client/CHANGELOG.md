@@ -6,6 +6,16 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — answering an agent's extension requests
+
+- `connect(..., extensions={"_acme/": handler})` (or a `ClientExtensions`) answers the agent
+  extension requests a host relays to this client as `ahp-py/clientExtension`. The prefixes are
+  advertised in `_meta["ahp-py/clientExtensions"]` at `initialize` and `reconnect`, merged with the
+  redaction opt-in (`ClientConfig.ext_prefixes`, `ClientConfig.meta()`); the longest prefix
+  answers, a handler's `RpcError` keeps its code and message, and every other server request still
+  goes to `resources`. `ahp_client.serve.ClientExtensions`, `ClientExtensionRequest`,
+  `ExtensionHandler`. `tests/client/test_client_extensions.py`.
+
 ### Added — `create_search` end to end
 
 - `tests/client/test_search.py` drives `create_search` against the sibling host, which now serves it: capability, command, subscription, `search/queryChanged` and the error codes. No client code changed.

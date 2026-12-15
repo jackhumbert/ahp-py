@@ -244,6 +244,7 @@ ollama.com with `OLLAMA_API_KEY`.
 | `refresh_options` | `true` asks the agent for its options and models before each new session is configured or created, so a changed option list is offered at once. It starts the agent and opens (and, when the agent can, closes) a session each time. Default `false`: the options are the ones it reported last. |
 | `turn_timeout` | Seconds a turn may run. A turn that exceeds it is cancelled (`session/cancel`) and ends with an error that says so; the session stays usable for the next turn. The clock runs from the prompt's dispatch, so time waiting for a user's answer to a permission request counts. Default: no deadline. |
 | `steer_method` | The agent's own JSON-RPC method for steering a running turn (ACP has no standard one). A steering message sent while a turn runs goes to the agent as a request with that method and `{"sessionId": <ACP session id>, "prompt": [<ACP content blocks>]}`; an error from the agent is shown on the turn and the message then runs as the next turn. Unset (default): the message is queued and sent as the next `session/prompt` when the running turn ends, as a follow-up and not an interruption. |
+| `client_ext_prefixes` | Method prefixes (each starting with `_`) of the agent's extension requests to relay to a connected client when no `ext_handlers` entry answers them; see "Extension requests from the agent". Default: none, so every unhandled `_` method is refused as not found. |
 | `[[mcp_servers]]` | MCP servers for the agent to connect to: `name`, and `command` (a list, or one string split shell-style; its program is looked up on `PATH`) with an optional `[mcp_servers.env]` table; or `type = "http"` / `"sse"` with `url` and an optional `[mcp_servers.headers]` table, given only to an agent that says it takes that transport. |
 | `[roots]` / `--root NAME=PATH` (repeatable) | Named folders. Clients browse (read-only) a small tree of them; sessions may start in any. |
 | `root` / `--root PATH` | One unnamed folder, served as itself. |
@@ -331,7 +332,7 @@ provider = from_config(roots={"work": "~/work"}, command=["opencode", "acp"])
 The file is the config file described under Run it; `port`, `bind`,
 `token_file` and `verbose` are ignored in it (as keywords they are refused, like
 any unknown option). Keyword options (`provider_id`,
-`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `turn_timeout`, `steer_method`, `env`, `models`, `model_command`,
+`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `turn_timeout`, `steer_method`, `client_ext_prefixes`, `env`, `models`, `model_command`,
 `config_options`, `mcp_servers`) override the file, `roots=` (a path, a list of
 paths or a name -> path table) overrides its root, and `state_dir=` its
 state directory.
@@ -367,6 +368,24 @@ The context has `method`, `session_id`, `cwd`, `roots`, `policy`, `resolve_path`
 jail `fs/*` is served under; use it rather than your own) and `log`. A handler that raises
 is answered with a generic error (`extension request failed`) and the exception is only
 logged. A `_` method with no handler is refused as not found, as before.
+
+### Relaying them to a client
+
+An embedder or a user who wants a *client* to answer instead sets `client_ext_prefixes`
+(`AgentSpec.client_ext_prefixes`, a config-file key too), for example `["_vendor/"]`. A request
+under one of those prefixes that no `ext_handlers` entry answers (a host handler always wins) is
+sent to a client of the session as the ahp-py server-to-client request `ahp-py/clientExtension`
+(`{channel, session, method, params}`), and the client's result or error goes back to the agent
+with its code and message. The client opts in by advertising the prefixes it answers when it
+initializes (`ahp_client`'s `connect(extensions={"_vendor/": handler})`). The host asks only a
+client that advertised a matching prefix, is subscribed to the session and may drive it under
+its policy (a `view` grantee is never asked); of those it takes the session's active client, else
+the one that connected last. With none, or on a host without the relay, the agent gets "method
+not found", as without the setting.
+
+This is a security-relevant path: what the agent sent reaches the client, and the client's answer
+reaches the agent. Relay only prefixes whose requests you are willing to show every client that
+may drive the session. The agent's own `fs/*` and `terminal/*` are never relayed.
 
 ## The reference agent
 

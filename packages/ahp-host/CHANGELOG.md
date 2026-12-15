@@ -10,6 +10,20 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — client extension relay (`RelaysToClients`)
+
+- A provider can forward an agent's own request to a client of the session:
+  `SessionPublisher`s implement the optional `RelaysToClients.relay_to_client(method, params)`,
+  which sends the server-to-client request `ahp-py/clientExtension`
+  (`{channel, session, method, params}`, `ahp_protocol.ext.client_ext`) and returns the client's
+  result. A client opts in by advertising the method prefixes it answers in
+  `_meta["ahp-py/clientExtensions"]` at `initialize` or `reconnect` (`Connection.ext_prefixes`). Only
+  such a client that is subscribed to the session and may dispatch to it under the policy is
+  asked (a `view` grantee never is); the session's active client is preferred, then the one that
+  connected last (`core.client_ext.choose_client`). No client is `NoRelayClientError`; a client's
+  error, a timeout (`RELAY_TIMEOUT`, 120 s) or a dropped connection is `ClientRelayError`.
+  `Sequencer.subscribers_of` is new. `tests/integration/test_client_ext_relay.py`.
+
 ### Added — search channel (`createSearch`)
 
 - The host serves `createSearch` and the `ahp-search:` channel (`core/search.py`) instead of declining it, and advertises `InitializeResult.search` with the target kinds it can serve: `fileNames` and `fileText` when it serves a directory, `sessions` and `chatMessages` always. Files are walked through the host's `ResourceProvider` and `Policy.may_access_resource` (so the jail and the policy apply), with globs, `.gitignore` rules, a binary/size skip and UTF-16 ranges and highlights; sessions follow `Policy.may_see_channel` like `listSessions`; chats only if the client may observe them. Query options `matchCase`, `wholeWord`, `isRegex`, `fuzzy`, `maxResults`; `search/queryChanged` restarts the search; the last unsubscribe frees it; a dropped connection keeps it for a grace period.

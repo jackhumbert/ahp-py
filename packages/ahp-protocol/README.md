@@ -250,6 +250,14 @@ result; one that does not answers both methods `method_not_found`. `parse_share_
 `parse_session_grants` validate params and raise `invalid_params`. The AHP spec has no sharing
 concept, so this is an ahp-py extension.
 
+`ahp_protocol.ext.client_ext` defines the client extension relay: a host forwards an agent's
+extension request (an ACP agent's `_vendor/method`, say) to a client as the server-to-client request
+`ahp-py/clientExtension` (`{channel, session, method, params}`, the client's result or error going back
+to the agent). A client opts in by advertising `_meta["ahp-py/clientExtensions"] = {"prefixes": ["_acme/"]}` when it
+initializes or reconnects (`advertise`, read with `prefixes_of`); only a client whose prefixes match
+(`matches`, `longest_match`) is ever sent a request, and `parse_client_extension` validates the params.
+An ahp-py extension, with no upstream counterpart.
+
 `ahp_protocol.ext.model_responses` is upstream's own repo-hosted extension `ext-model-responses`
 (not an ahp-py one): one-off, stateless model calls outside any chat. A client sends
 `x-createModelResponse` with an `x-model-response:` channel URI, subscribes, and reduces the host's

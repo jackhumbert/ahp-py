@@ -29,6 +29,12 @@ from typing import Any, Final
 
 from ahp_protocol import errors
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI, canonical_channel
+from ahp_protocol.ext.client_ext import (
+    CLIENT_EXTENSION_METHOD,
+    CLIENT_EXTENSIONS_CAPABILITY,
+    request_params,
+)
+from ahp_protocol.ext.client_ext import prefixes_of as client_ext_prefixes
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
 from ahp_protocol.ext.delegation import ORIGIN_META_KEY, parse_delegation
 from ahp_protocol.ext.model_responses import (
@@ -120,6 +126,7 @@ from ahp_host.core.chat_config import (
     materialise_chat_config,
     seed_chat_config,
 )
+from ahp_host.core.client_ext import RELAY_TIMEOUT, choose_client
 from ahp_host.core.config import RootConfig, type_matches
 from ahp_host.core.connection import DEFAULT_OUTBOX_LIMIT, Connection
 from ahp_host.core.model_responses import ModelResponses
@@ -193,6 +200,7 @@ from ahp_host.provider.base import (
     CancelsChats,
     Canvas,
     ChatContext,
+    ClientRelayError,
     Completes,
     CompletionRequest,
     ConfigRequest,
@@ -209,6 +217,7 @@ from ahp_host.provider.base import (
     HostsChats,
     ManagesMcpServers,
     ModelResponseRequest,
+    NoRelayClientError,
     OpensSessions,
     OriginTurn,
     ProviderChat,
@@ -1333,6 +1342,10 @@ class _Publisher:
                 raise errors.AhpError(-32008, f"No such resource: {uri}")
             return content
         return await self._host.read_client_resource(self._plugin_connection(plugin), uri)
+
+    async def relay_to_client(self, method: str, params: Mapping[str, Any]) -> Any:
+        """`RelaysToClients`: the session's request, answered by one of its clients."""
+        return await self._host.relay_to_client(self._session.uri, method, params)
 
     def session_state(self) -> Mapping[str, Any]:
         state = self._host.sequencer.state_of(self._session.uri)
@@ -3525,6 +3538,7 @@ class Host:
         connection.client_id = _connection_identity(params.get("clientId"))
         connection.protocol_version = chosen
         connection.extensions = extensions_of(params)
+        connection.ext_prefixes = client_ext_prefixes(params)
 
         if not self.policy.authorize_connection(connection.info):
             self._audit("connection.refused", connection, allowed=False)
@@ -4456,6 +4470,42 @@ class Host:
         )
         entries = result.get("entries") if isinstance(result, Mapping) else None
         return entries if isinstance(entries, list) else []
+
+    async def relay_to_client(
+        self, session_uri: str, method: str, params: Mapping[str, Any]
+    ) -> Any:
+        """Ask one client of *session_uri* to answer an agent's request (`RelaysToClients`).
+
+        See `ahp_host.core.client_ext` for who is asked. Raises `NoRelayClientError` when no
+        client qualifies, and `ClientRelayError` for the client's own error, a timeout or a
+        dropped connection.
+        """
+        state = self.sequencer.state_of(session_uri)
+        listed = state.get("activeClients") if isinstance(state, Mapping) else None
+        active = [c["clientId"] for c in listed or () if isinstance(c, Mapping)]
+        watching = self.sequencer.subscribers_of(session_uri)
+        # A drive-level action as the probe: a connection the policy would not let prompt or
+        # cancel on this session must not be able to answer for its agent.
+        probe = {"type": "chat/turnCancelled"}
+        candidates = [
+            connection
+            for connection in list(self._connections)
+            if connection in watching
+            and self.policy.may_dispatch(connection.info, session_uri, probe)
+        ]
+        chosen = choose_client(candidates, method, active)
+        if chosen is None:
+            raise NoRelayClientError(method)
+        try:
+            return await self.outbound.call(
+                chosen,
+                CLIENT_EXTENSION_METHOD,
+                request_params(session_uri, method, params),
+                send=chosen.enqueue,
+                timeout=RELAY_TIMEOUT,
+            )
+        except errors.AhpError as error:
+            raise ClientRelayError(error.code, error.message, error.data) from error
 
     async def expand_client_plugin(
         self, connection: Connection, session_uri: str, plugin: Mapping[str, Any]
@@ -9170,6 +9220,8 @@ class Host:
         # A reconnect can be the FIRST request (invariant 16), so a client
         # re-advertises its extensions here.
         connection.extensions = connection.extensions | extensions_of(params)
+        if CLIENT_EXTENSIONS_CAPABILITY in extensions_of(params):
+            connection.ext_prefixes = client_ext_prefixes(params)
         if first_request:
             connection.client_id = _connection_identity(params.get("clientId"))
             connection.protocol_version = self.supported_versions[0]

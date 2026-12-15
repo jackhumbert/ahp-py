@@ -36,6 +36,7 @@ __all__ = [
     "CancelsChats",
     "Canvas",
     "ChatContext",
+    "ClientRelayError",
     "ClientToolCall",
     "Completes",
     "CompletionItem",
@@ -65,12 +66,14 @@ __all__ = [
     "ModelResponseRequest",
     "ModelResponseSink",
     "ModelSelection",
+    "NoRelayClientError",
     "OpensSessions",
     "ProviderTerminal",
     "ProvidesOperations",
     "PublishesChatActivity",
     "ReadsClientPlugins",
     "ReconfiguresChats",
+    "RelaysToClients",
     "ResolvesInput",
     "ResumableAgentProvider",
     "ResumesOnRestore",
@@ -1495,6 +1498,45 @@ class ReadsClientPlugins(Protocol):
     async def list_plugin_resource(self, uri: str) -> Sequence[Mapping[str, Any]]: ...
 
     async def read_plugin_resource(self, uri: str) -> bytes: ...
+
+
+class NoRelayClientError(LookupError):
+    """`RelaysToClients.relay_to_client` found no client that may answer the request."""
+
+
+class ClientRelayError(Exception):
+    """The client answered a relayed request with a JSON-RPC error, or never answered.
+
+    *code* and *message* are the client's own for an error response; a timeout or a
+    dropped connection is `-32603` with a message saying which.
+    """
+
+    def __init__(self, code: int, message: str, data: Any = None) -> None:
+        super().__init__(f"[{code}] {message}")
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+@runtime_checkable
+class RelaysToClients(Protocol):
+    """A `SessionPublisher` that forwards an agent's own request to a client of the session.
+
+    The ahp-py client extension relay (`ahp_protocol.ext.client_ext`): for an agent
+    that sends its client a request no host handler answers. The host sends it to
+    one client that advertised a prefix of *method* at initialize, as the
+    server->client request `ahp-py/clientExtension` with
+    ``{channel, session, method, params}``, and returns that client's result.
+
+    The client is chosen among those subscribed to the session that the policy lets
+    dispatch to it (a `view` grantee is never asked), preferring a session's active
+    client, then the one that connected last. With none, `NoRelayClientError`; a client's
+    error, a timeout (`core.client_ext.RELAY_TIMEOUT` seconds) or its connection
+    dropping is `ClientRelayError`. Never call it from inside `FollowsActiveClients`
+    callbacks (see `ReadsClientPlugins`).
+    """
+
+    async def relay_to_client(self, method: str, params: Mapping[str, Any]) -> Any: ...
 
 
 @runtime_checkable

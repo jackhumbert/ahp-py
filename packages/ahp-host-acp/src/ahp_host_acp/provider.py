@@ -94,6 +94,7 @@ from ahp_host.provider.base import (
     AgentInfoChanged,
     AgentSessionContext,
     ChatContext,
+    ClientRelayError,
     ClientToolCall,
     CompletionItem,
     CompletionRequest,
@@ -102,6 +103,8 @@ from ahp_host.provider.base import (
     ConfigValue,
     ForkedFrom,
     ModelInfo,
+    NoRelayClientError,
+    RelaysToClients,
     ToolConfirmation,
     TurnSink,
     UserMessage,
@@ -229,6 +232,12 @@ class AgentSpec:
     #: is not lost: it runs as the next turn. `None` (the default): a steering
     #: message is queued and sent as the next `session/prompt` when the turn ends.
     steer_method: str | None = None
+    #: Method prefixes (each starting with `_`) of agent extension requests to relay to a
+    #: client of the session when no `ext_handlers` entry answers them: see
+    #: :meth:`AcpSession._relay_to_client`. The client opts in by advertising a matching
+    #: prefix at initialize; with none the agent is answered "method not found", as before.
+    #: Empty (the default): nothing is relayed.
+    client_ext_prefixes: tuple[str, ...] = ()
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -1334,8 +1343,31 @@ class AcpSession:
             )
         if method.startswith("_") and (handler := self._spec.ext_handlers.get(method)) is not None:
             return await self._methods.handle_ext(handler, method, _mapping(params))
+        if method.startswith("_") and any(
+            method.startswith(p) for p in self._spec.client_ext_prefixes
+        ):
+            return await self._relay_to_client(method, _mapping(params))
         # fs/*, terminal/* were not offered in clientCapabilities.
         raise MethodNotFoundError(method)
+
+    async def _relay_to_client(self, method: str, params: Mapping[str, Any]) -> Any:
+        """Ask a client of the session to answer the agent's extension request.
+
+        The host chooses the client (`ahp_host.provider.base.RelaysToClients`): one that
+        advertised a matching prefix, may drive the session, and is the session's active
+        client, else the last to connect. Its result goes to the agent as is; its error
+        keeps its code and message. No such client, or a host that cannot relay, is "method
+        not found", as for any unhandled `_` method.
+        """
+        publisher = self.context.publisher
+        if not isinstance(publisher, RelaysToClients):
+            raise MethodNotFoundError(method)
+        try:
+            return await publisher.relay_to_client(method, params)
+        except NoRelayClientError:
+            raise MethodNotFoundError(method) from None
+        except ClientRelayError as error:
+            raise AcpError(error.message, error.code, error.data) from None
 
     async def _request_permission(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Put the agent's question, and its own choices, to the user.

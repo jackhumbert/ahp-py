@@ -6,6 +6,11 @@ protocol is symmetric and no reference client finishes this half.
 
 from __future__ import annotations
 
+from ahp_client.serve.extensions import (
+    ClientExtensionRequest,
+    ClientExtensions,
+    ExtensionHandler,
+)
 from ahp_client.serve.inputs import (
     ClientToolHost,
     InputResponder,
@@ -22,7 +27,10 @@ from ahp_client.serve.router import REVERSE_METHODS, ResourceRouter, ResourceSer
 
 __all__ = [
     "REVERSE_METHODS",
+    "ClientExtensionRequest",
+    "ClientExtensions",
     "ClientToolHost",
+    "ExtensionHandler",
     "FileResourceServer",
     "InputResponder",
     "ResourceRouter",

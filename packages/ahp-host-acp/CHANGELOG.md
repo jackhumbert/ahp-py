@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added — relaying the agent's extension requests to a client
+
+- `client_ext_prefixes` (config file, `acp` agent options, `AgentSpec.client_ext_prefixes`; method
+  prefixes starting with `_`, default none): an agent's `_vendor/...` request that no
+  `ext_handlers` entry answers and that matches a prefix is sent to a client of the session
+  through the host's `RelaysToClients` publisher (the ahp-py `ahp-py/clientExtension`
+  server-to-client request), and the client's result, or its error code and message, goes back to
+  the agent. The host asks only a client that advertised a matching prefix, may drive the session
+  and is the active client, else the last to connect. No such client, or a host that cannot
+  relay, is "method not found", as before. A host handler always wins. This is a security
+  decision: agent data reaches a client and the client's answer reaches the agent, so it is
+  opt-in per prefix and tested (`tests/test_acprelay_ext.py`).
+
 ### Added — steering a running turn
 
 - `AcpSession` implements `SteersTurns`, so the support matrix's Steering cell for ACP is now

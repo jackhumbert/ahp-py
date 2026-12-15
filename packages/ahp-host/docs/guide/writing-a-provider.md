@@ -464,6 +464,26 @@ That runs in the publishing client's notification handler, and a read back to
 the same client would wait on a reply that handler is blocking. Schedule a task
 and read from there.
 
+### Asking a client to answer the agent's own request
+
+An agent that speaks a vendor protocol may send its client a request nobody on the host can
+answer (an ACP agent's `_vendor/method`, say). The publisher implements the optional
+`RelaysToClients` protocol (the ahp-py client extension relay, `ahp_protocol.ext.client_ext`):
+`await publisher.relay_to_client(method, params)` sends it to one client of the session as the
+server-to-client request `ahp-py/clientExtension` with `{channel, session, method, params}` and
+returns that client's result. Check `isinstance(publisher, RelaysToClients)` first, and let a host
+handler of your own win before you relay.
+
+Only a client that advertised a prefix of `method` when it initialized (`_meta["ahp-py/clientExtensions"]
+= {"prefixes": [...]}`) is asked, and only one subscribed to the session that the policy lets
+dispatch to it: a `view` grantee never answers for an agent it cannot drive. Among those the
+session's active client is asked, else the one that connected last. With none it raises
+`NoRelayClientError` (answer the agent as you would any unknown method); a client's error is a
+`ClientRelayError` carrying its code and message, and so is a timeout
+(`ahp_host.core.client_ext.RELAY_TIMEOUT`) or a dropped connection, with `-32603`. The agent's
+data reaches the client, and the client's answer reaches the agent, so relay only prefixes an
+embedder chose.
+
 ## Chats that move
 
 A client can move a chat to another session with `moveChat` (1.0.0). Within one

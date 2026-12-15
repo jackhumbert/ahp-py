@@ -114,6 +114,36 @@ replacing the content with a `[redacted]` marker, and the event stream yields
 action: the client sees the redacted state on its next snapshot (resubscribe or
 reconnect), and until then still shows what it already had.
 
+### Answering an agent's extension requests (ahp-py extension)
+
+An agent that speaks a vendor protocol (an ACP agent's `_acme/...` requests) may need something only
+a client can do. A host configured to relay such requests forwards them to a client of the session
+as the server-to-client request `ahp-py/clientExtension`. The client opts in by naming the method
+prefixes it answers, a mapping of prefix (starting with `_`) to an async handler:
+
+```python
+from ahp_client.serve import ClientExtensionRequest
+
+
+async def acme(request: ClientExtensionRequest) -> dict:
+    return {"workspace": "/home/me/project", "asked": request.method}
+
+
+async with connect(url, extensions={"_acme/": acme}) as client:
+    ...
+```
+
+The prefixes ride in `initialize`'s `_meta` (and `reconnect`'s) as `ahp-py/clientExtensions`, never in
+`capabilities`, and `ClientConfig.ext_prefixes` is what puts them there. A request carries the
+session (`request.session`), the agent's `method` and `params`; the handler's return value is the
+agent's result. It raises `RpcError` for an error whose code and message the agent gets, and any
+other exception is answered `-32603`. The longest matching prefix answers. `ClientExtensions`
+(`register`, `on`, `unregister`, `prefixes`) is the same table, for a client wired by hand through
+`AhpClient.set_server_request_handler(extensions.server_request_handler())`. The host picks one client
+of the session per request: among those that advertised a matching prefix and may drive the session,
+the active client, else the one that connected last. Because the request carries what the agent was
+doing, advertise only prefixes you mean to answer.
+
 ### Model responses (`ext-model-responses`)
 
 One-off model calls outside any chat. `create_model_response` returns a handle you

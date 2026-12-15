@@ -19,6 +19,8 @@
     # turn_timeout = 600
     # The agent's own method for steering a running turn; unset queues a follow-up instead.
     # steer_method = "_vendor/steer"
+    # Relay the agent's requests under these prefixes to a connected client (see the README).
+    # client_ext_prefixes = ["_vendor/"]
 
     [policy]                      # advisory tool policy; host_tools serves fs/* and terminal/*
     # host_tools = true
@@ -92,6 +94,7 @@ _KEYS = frozenset(
         "refresh_options",
         "turn_timeout",
         "steer_method",
+        "client_ext_prefixes",
         "env",
         "models",
         "model_command",
@@ -136,6 +139,7 @@ class Settings:
     refresh_options: bool = False
     turn_timeout: float | None = None
     steer_method: str | None = None
+    client_ext_prefixes: tuple[str, ...] = ()
     verbose: bool = False
 
 
@@ -244,6 +248,18 @@ def _steer_method(data: Mapping[str, Any]) -> str | None:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError("steer_method must be a method name, such as _vendor/steer")
     return value
+
+
+def _client_ext_prefixes(data: Mapping[str, Any]) -> tuple[str, ...]:
+    value = data.get("client_ext_prefixes", [])
+    if not isinstance(value, list | tuple) or not all(
+        isinstance(p, str) and p.startswith("_") and len(p) > 1 for p in value
+    ):
+        raise ConfigError(
+            "client_ext_prefixes must be a list of method prefixes starting with '_',"
+            " such as _vendor/"
+        )
+    return tuple(dict.fromkeys(value))
 
 
 def _relay_command(data: Mapping[str, Any]) -> tuple[str, ...] | None:
@@ -468,6 +484,7 @@ def load(args: argparse.Namespace) -> Settings:
         refresh_options=_refresh_options(data),
         turn_timeout=_turn_timeout(data),
         steer_method=_steer_method(data),
+        client_ext_prefixes=_client_ext_prefixes(data),
         env=_strings(data, "env"),
         config_options=_option_values(data),
         mcp_servers=_mcp_servers(data),

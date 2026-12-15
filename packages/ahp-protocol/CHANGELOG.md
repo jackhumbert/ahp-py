@@ -8,6 +8,14 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `ahp_protocol.ext.client_ext`
+
+- The ahp-py extension that relays an agent's extension request to a client: the server-to-client
+  request `ahp-py/clientExtension` (`{channel, session, method, params}`), the client capability
+  `_meta["ahp-py/clientExtensions"] = {"prefixes": [...]}` and the helpers `advertise`,
+  `prefixes_of`, `matches`, `longest_match`, `request_params` and `parse_client_extension`
+  (no upstream counterpart).
+
 ### Added — `ahp_protocol.ext.model_responses`
 
 - Upstream's own repo-hosted extension `ext-model-responses` (one-off model calls outside a chat):

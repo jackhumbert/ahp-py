@@ -865,6 +865,18 @@ session. The highest matching grant wins.
 | `session/activeClientSet`, `session/activeClientRemoved` | no | own client only, no customizations | yes |
 | automations | no | no | yes |
 
+### Relaying an agent's extension requests to a client
+
+A provider can forward a request its agent made (an ACP agent's `_vendor/method`) to one of the
+session's clients, as the server-to-client request `ahp-py/clientExtension`
+(`{channel, session, method, params}`; the client's result or error goes back to the agent). A
+client opts in by advertising `_meta["ahp-py/clientExtensions"] = {"prefixes": ["_acme/"]}` in
+`initialize` (or `reconnect`). The host asks only a client that advertised a matching prefix,
+is subscribed to the session and may drive it under the policy (a `view` grantee is never
+asked); of those the session's active client, else the one that connected last, and
+`NoRelayClientError` when there is none. The provider side is `RelaysToClients` on the session
+publisher; it times out after `core.client_ext.RELAY_TIMEOUT` seconds.
+
 A refused write gets what a stranger gets: `rejectionReason: "rejected by policy"` for an action,
 `PermissionDenied` for a command. The exact owner-only action list is `OWNER_ONLY_ACTIONS` in
 `ahp_host.core.policies`. A chat created by a `drive` grantee belongs to the session's owner.

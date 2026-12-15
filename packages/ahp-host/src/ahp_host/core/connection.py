@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import logging
 from collections.abc import Mapping
 from typing import Any
@@ -35,6 +36,7 @@ __all__ = ["DEFAULT_OUTBOX_LIMIT", "Connection"]
 
 
 _log = logging.getLogger(__name__)
+_JOINED = itertools.count(1)
 
 
 class Connection:
@@ -57,6 +59,11 @@ class Connection:
         # The ahp-py extensions this peer advertised in `_meta` (initialize, or
         # a reconnect that arrived first). Empty for a stock client.
         self.extensions: frozenset[str] = frozenset()
+        # The method prefixes this peer said it answers for the client extension relay
+        # (`ahp_protocol.ext.client_ext`); empty unless it advertised some.
+        self.ext_prefixes: tuple[str, ...] = ()
+        # When this connection opened, among all of them: the later, the larger.
+        self.joined = next(_JOINED)
         # Whatever the transport learned at admission time. For a WebSocket
         # that is the upgrade request's headers and its `?tkn=`; for another
         # transport it may be nothing at all.

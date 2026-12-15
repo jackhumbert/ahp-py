@@ -570,6 +570,10 @@ class Sequencer:
         """How many subscribers *channel* has right now."""
         return len(self._subscribers.get(channel, ()))
 
+    def subscribers_of(self, channel: str) -> frozenset[Subscriber]:
+        """Who is subscribed to *channel* right now."""
+        return frozenset(self._subscribers.get(channel, ()))
+
     def subscriptions_of(self, subscriber: Subscriber) -> set[str]:
         return {uri for uri, subs in self._subscribers.items() if subscriber in subs}
 
