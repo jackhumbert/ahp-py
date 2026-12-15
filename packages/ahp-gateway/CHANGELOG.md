@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Fixed — node-to-surface requests no longer wait forever
+
+- A request a node makes of the surface now fails with a JSON-RPC error when that node drops, and after `Gateway(request_timeout=120.0)` seconds with "surface did not answer in time"; a late surface reply is ignored.
+
 ### Fixed — the per-surface outbox is bounded
 
 - A surface connection's outbound queue is capped by `Gateway(outbox_limit=2048)`. A surface that stops reading is disconnected with a warning naming the connection and the limit instead of growing gateway memory; other surfaces are unaffected.

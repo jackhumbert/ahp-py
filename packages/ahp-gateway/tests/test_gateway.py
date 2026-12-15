@@ -451,3 +451,90 @@ async def test_client_files_refuse_covers_session_config_on_a_one_node_fleet(met
 def test_client_files_rejects_an_unknown_mode() -> None:
     with pytest.raises(ValueError, match="client_files"):
         _two_echo_nodes(client_files="nope")
+
+
+# ─── node -> surface requests ────────────────────────────────────────────
+
+
+async def _surface_with_node_links(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch, handler: Any
+) -> tuple[AhpClient, dict[str, Any]]:
+    """A raw surface whose server-request handler is *handler*, plus the
+    gateway's link to each node, so a test can make the node ask the surface."""
+    from ahp_gateway.core import gateway as gateway_module
+
+    links: dict[str, Any] = {}
+    real = gateway_module.open_node_link
+
+    async def recording(node_id: str, *args: Any, **kwargs: Any) -> Any:
+        link = await real(node_id, *args, **kwargs)
+        links[node_id] = link
+        return link
+
+    monkeypatch.setattr(gateway_module, "open_node_link", recording)
+    surface = AhpClient(fleet.surface_transport())
+    surface.set_server_request_handler(handler)
+    await surface.connect()
+    await surface.initialize(client_id="c1", initial_subscriptions=[ROOT_URI])
+    return surface, links
+
+
+async def test_a_node_request_is_answered_by_the_surface(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def handler(method: str, params: Any) -> Any:
+        return {"echo": method}
+
+    surface, links = await _surface_with_node_links(fleet, monkeypatch, handler)
+    try:
+        assert await links["node-a"]._answer("ask", {}) == {"echo": "ask"}
+    finally:
+        await surface.shutdown()
+
+
+async def test_a_node_request_times_out_and_a_late_reply_is_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet = Fleet(
+        {"node-a": echo_host("alpha")},
+        [NodeRecord("node-a", "m", DEV)],
+        everyone_is_a_dev,
+        request_timeout=0.1,
+    )
+    release = asyncio.Event()
+
+    async def handler(method: str, params: Any) -> Any:
+        await release.wait()
+        return {"late": True}
+
+    try:
+        surface, links = await _surface_with_node_links(fleet, monkeypatch, handler)
+        with pytest.raises(RpcError, match="did not answer in time"):
+            await links["node-a"]._answer("ask", {})
+        release.set()
+        await asyncio.sleep(0.05)  # the late reply arrives and is dropped
+        await surface.shutdown()
+    finally:
+        await fleet.aclose()
+
+
+async def test_a_node_dropping_fails_its_outstanding_surface_requests(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def handler(method: str, params: Any) -> Any:
+        await release.wait()
+        return {}
+
+    surface, links = await _surface_with_node_links(fleet, monkeypatch, handler)
+    try:
+        pending = asyncio.create_task(links["node-b"]._answer("ask", {}))
+        await asyncio.sleep(0.05)
+        assert not pending.done()
+        await fleet.connector.sever("node-b")
+        with pytest.raises(RpcError, match="node-b disconnected"):
+            await asyncio.wait_for(pending, 2.0)
+    finally:
+        release.set()
+        await surface.shutdown()

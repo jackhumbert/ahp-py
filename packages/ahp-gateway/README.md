@@ -99,6 +99,9 @@ that stops reading and overflows the queue is disconnected, with a warning namin
 the limit, rather than having frames dropped silently; it reconnects and resubscribes. Other surfaces
 are unaffected. (The close carries no websocket close code or reason: the transport interface has none.)
 
+A request a node makes of the surface (an approval, a file read) fails with a JSON-RPC error if the
+node drops or if the surface does not answer within `Gateway(request_timeout=120.0)` seconds.
+
 ## Passthrough
 
 When an embedder narrows a connection to one file-serving node, translating that

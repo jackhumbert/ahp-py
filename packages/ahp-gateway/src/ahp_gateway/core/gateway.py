@@ -214,6 +214,7 @@ class Gateway:
         passthrough_node: str | Callable[[Principal], str | None] | None = None,
         max_searches: int = 8,
         outbox_limit: int = DEFAULT_OUTBOX_LIMIT,
+        request_timeout: float = 120.0,
     ) -> None:
         if client_files not in ("passthrough", "refuse"):
             raise ValueError(
@@ -225,6 +226,8 @@ class Gateway:
             raise ValueError(f"max_searches must be at least 1, got {max_searches}")
         if outbox_limit < 1:
             raise ValueError(f"outbox_limit must be at least 1, got {outbox_limit}")
+        if request_timeout <= 0:
+            raise ValueError(f"request_timeout must be positive, got {request_timeout}")
         self.directory = directory
         self.connector = connector
         self.authenticate = authenticate
@@ -268,6 +271,9 @@ class Gateway:
         #: naming the connection and the limit, never silently dropped from: it
         #: reconnects and resubscribes. Other surfaces are unaffected.
         self.outbox_limit = outbox_limit
+        #: Seconds a request a node makes of the surface (approval, file read, ...)
+        #: waits for the surface's reply before the node gets a JSON-RPC error.
+        self.request_timeout = request_timeout
 
     async def start(self) -> None:
         """Take up what outlives a connection: the orchestrators, if any."""
@@ -374,6 +380,8 @@ class _SurfaceConnection:
         self.overflowed = False
         self._overflow_close: asyncio.Task[None] | None = None
         self.outbound: dict[int, asyncio.Future[Any]] = {}
+        #: Which node each entry of `outbound` was made for.
+        self.outbound_nodes: dict[int, str] = {}
         self.next_outbound_id = 1
         self.tasks: set[asyncio.Task[None]] = set()
         #: The searches this connection created (`ahp_gateway.core.search`).
@@ -2007,6 +2015,11 @@ class _SurfaceConnection:
         _log.warning("node %s link closed", node_id)
         node = self.nodes.pop(node_id, None)
         self.searches.node_dropped(node_id)
+        # Requests made for this node can no longer be answered to anyone.
+        for request_id, owner in list(self.outbound_nodes.items()):
+            future = self.outbound.get(request_id)
+            if owner == node_id and future is not None and not future.done():
+                future.set_exception(internal_error(f"node {node_id} disconnected"))
         if node is not None and node.automations is not None:
             self._retract_automations(node.automations)
         # Ownership is kept on purpose: a request for one of this node's
@@ -2056,6 +2069,7 @@ class _SurfaceConnection:
         self.next_outbound_id += 1
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self.outbound[request_id] = future
+        self.outbound_nodes[request_id] = node_id
         self._send(
             {
                 "jsonrpc": "2.0",
@@ -2065,9 +2079,13 @@ class _SurfaceConnection:
             }
         )
         try:
-            result = await future
+            async with asyncio.timeout(self.gateway.request_timeout):
+                result = await future
+        except TimeoutError:
+            raise internal_error("surface did not answer in time") from None
         finally:
             self.outbound.pop(request_id, None)
+            self.outbound_nodes.pop(request_id, None)
         try:
             return unqualify_file_uris(
                 result, node_id, self._path_root(node_id), flat=self.flat_places

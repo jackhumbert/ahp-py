@@ -361,7 +361,10 @@ reconnect then re-reads every channel, that node's included, from fresh
 snapshots. AHP has no server-pushed re-snapshot, so this is the only way to
 repair a surface's state without inventing wire semantics. The cost is a
 reconnect on every node for that surface, and any request in flight at that
-moment fails. The stock client prunes any subscription a snapshot reply
+moment fails. A request a node has made of the surface (approval, file read)
+fails with a JSON-RPC error the moment that node drops, and after
+`Gateway(request_timeout=120.0)` seconds without a surface reply; a late reply
+is ignored. The stock client prunes any subscription a snapshot reply
 leaves out, which is why the bounce waits for the node to come back instead
 of happening at the moment of loss.
 
