@@ -221,7 +221,8 @@ class AgentSpec:
     refresh_options: bool = False
     #: Seconds a turn may run before the host gives up on it: it sends the agent
     #: `session/cancel` and ends the turn with an error that says so. The session
-    #: stays usable for the next turn. Counted from the prompt's dispatch, so time
+    #: stays usable for the next turn. One deadline covers the whole AHP turn,
+    #: steering follow-ups included, counted from the first prompt's dispatch, so time
     #: spent waiting for a user's answer to a permission request counts too.
     #: `None` (the default) sets no deadline.
     turn_timeout: float | None = None
@@ -331,6 +332,11 @@ class _Chat:
         #: Steering messages taken without `steer_method`, sent as `session/prompt`
         #: one after another once the turn in flight has ended.
         self.queued_steers: list[UserMessage] = []
+        #: Tasks answering the agent's relayed extension requests of this chat, so a
+        #: cancel, a timeout or a close stops waiting for a client that will answer too late.
+        self.relays: set[asyncio.Task[Any]] = set()
+        #: Those of them stopped on purpose: the agent is answered an error, not left waiting.
+        self.stopped_relays: set[asyncio.Task[Any]] = set()
 
     @classmethod
     def restored(cls, uri: str, state: Mapping[str, Any], model: str | None) -> _Chat:
@@ -709,6 +715,10 @@ class AcpSession:
             log.exception("closing the ACP agent failed")
 
     async def aclose(self) -> None:
+        for chat in list(self._chats.values()):
+            self._stop_relays(chat)
+            if chat.sink is not None:
+                await self._drop_queued_steers(chat, chat.sink)
         conn = self._conn
         await self._drop_connection(conn)
         if conn is None:  # otherwise the drop closed them
@@ -759,6 +769,7 @@ class AcpSession:
         return conn if chat.generation == self._generation else None
 
     async def _cancel(self, chat: _Chat) -> None:
+        self._stop_relays(chat)  # stop waiting on a client; its late answer is ignored
         # ACP: on cancel the client answers every pending permission request
         # with `cancelled`. `AcpClient.cancel` settles them first, so the agent
         # sees that before it winds the turn down, and the user's open question
@@ -1355,19 +1366,33 @@ class AcpSession:
 
         The host chooses the client (`ahp_host.provider.base.RelaysToClients`): one that
         advertised a matching prefix, may drive the session, and is the session's active
-        client, else the last to connect. Its result goes to the agent as is; its error
-        keeps its code and message. No such client, or a host that cannot relay, is "method
-        not found", as for any unhandled `_` method.
+        client or the owner's most recently connected one. Its result goes to the agent as is;
+        its error keeps its code and message. The agent's params go to the client unchanged (its ACP
+        `sessionId` included). A cancel, a timeout or a close of the chat stops waiting for
+        the client, and a late answer is dropped. No such client, or a host that cannot
+        relay, is "method not found", as for any unhandled `_` method.
         """
         publisher = self.context.publisher
         if not isinstance(publisher, RelaysToClients):
             raise MethodNotFoundError(method)
+        chat = self._chat_of(params.get("sessionId"))
+        task = asyncio.current_task()
+        if chat is not None and task is not None:
+            chat.relays.add(task)
         try:
             return await publisher.relay_to_client(method, params)
         except NoRelayClientError:
             raise MethodNotFoundError(method) from None
         except ClientRelayError as error:
             raise AcpError(error.message, error.code, error.data) from None
+        except asyncio.CancelledError:
+            if chat is not None and task in chat.stopped_relays:
+                raise AcpError("The request was cancelled with its turn.", -32800) from None
+            raise
+        finally:
+            if chat is not None and task is not None:
+                chat.relays.discard(task)
+                chat.stopped_relays.discard(task)
 
     async def _request_permission(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Put the agent's question, and its own choices, to the user.
@@ -1501,27 +1526,49 @@ class AcpSession:
             if tools != chat.host_tools:
                 chat.host_tools = tools
                 self._bridge.tools_changed(chat.uri)
+            # One deadline for the whole AHP turn, follow-ups included.
+            deadline = (
+                asyncio.get_running_loop().time() + self._spec.turn_timeout
+                if self._spec.turn_timeout is not None
+                else None
+            )
             try:
-                ok = await self._run_turn(conn, chat, message, sink)
+                ok = await self._run_turn(conn, chat, message, sink, deadline)
                 # Follow-ups taken as steering are further prompts of the same AHP turn.
                 # The queue is read and acceptance closed with no `await` between.
                 while ok and chat.queued_steers:
                     follow = dataclasses.replace(chat.queued_steers.pop(0), continues_turn=True)
-                    ok = await self._run_turn(conn, chat, follow, sink)
+                    ok = await self._run_turn(conn, chat, follow, sink, deadline)
                 chat.accepting_steers = False
-                dropped, chat.queued_steers = chat.queued_steers, []
-                if dropped:
-                    await sink.system_notification(
-                        f"The turn did not finish, so {len(dropped)} queued steering "
-                        "message(s) were not sent to the agent."
-                    )
+                await self._drop_queued_steers(chat, sink)
             finally:
                 chat.accepting_steers = False
-                chat.queued_steers = []
+                # A cancelled turn task or a closing session ends up here with the queue
+                # still full: say so rather than lose the messages silently.
+                await self._drop_queued_steers(chat, sink)
                 chat.sink = None
                 if chat.host_tools:
                     chat.host_tools = ()
                     self._bridge.tools_changed(chat.uri)
+
+    @staticmethod
+    def _stop_relays(chat: _Chat) -> None:
+        for relay in list(chat.relays):
+            chat.stopped_relays.add(relay)
+            relay.cancel()
+
+    async def _drop_queued_steers(self, chat: _Chat, sink: TurnSink) -> None:
+        """Tell the chat that follow-ups taken as steering will not be sent, and forget them."""
+        dropped, chat.queued_steers = chat.queued_steers, []
+        if not dropped:
+            return
+        try:
+            await sink.system_notification(
+                f"The turn did not finish, so {len(dropped)} queued steering "
+                "message(s) were not sent to the agent."
+            )
+        except Exception:  # the sink may be gone with the turn
+            log.debug("could not report dropped steering messages", exc_info=True)
 
     async def steer(self, chat_uri: str, message: UserMessage) -> bool:
         """`SteersTurns`: take a message into the turn running on *chat_uri*.
@@ -1531,7 +1578,10 @@ class AcpSession:
         `session/prompt` when the turn ends (a follow-up, not an interruption).
         ``False`` (no turn running, the turn is ending, the agent refused or the
         agent process is gone) leaves the message with the host, which runs it as
-        the next turn.
+        the next turn. A message acknowledged right as the turn ends is a race the
+        turn can lose: queued, it is dropped with a notice if the turn did not end
+        normally; with `steer_method`, the agent may have taken it after its last
+        answer.
         """
         chat = self._chats.get(chat_uri)
         sink = chat.sink if chat is not None else None
@@ -1586,6 +1636,33 @@ class AcpSession:
         task.add_done_callback(_consume)
         return _mapping(await asyncio.shield(task))
 
+    async def _prompt_by(
+        self,
+        conn: AcpConnection,
+        chat: _Chat,
+        blocks: Sequence[Mapping[str, Any]],
+        meta: Mapping[str, Any] | None,
+        deadline: float | None,
+    ) -> Mapping[str, Any]:
+        """`_prompt`, or `_TurnDeadlineError` when *deadline* (a loop time) passes first.
+
+        The deadline is this timer's alone: an error out of the request itself is the
+        request's. A prompt that finished by the deadline is used, not cancelled.
+        """
+        task = asyncio.ensure_future(self._prompt(conn, chat, blocks, meta=meta))
+        remaining = (
+            None if deadline is None else max(0.0, deadline - asyncio.get_running_loop().time())
+        )
+        try:
+            done, _ = await asyncio.wait({task}, timeout=remaining)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        if not done and not task.done():
+            task.cancel()  # only this wait: the shielded request stays in flight
+            raise _TurnDeadlineError
+        return task.result()
+
     async def _apply_model(self, conn: AcpConnection, chat: _Chat) -> None:
         wanted = chat.model
         if not wanted or wanted == chat.applied_model:
@@ -1620,7 +1697,12 @@ class AcpSession:
         chat.applied_model = wanted
 
     async def _run_turn(
-        self, conn: AcpConnection, chat: _Chat, message: UserMessage, sink: TurnSink
+        self,
+        conn: AcpConnection,
+        chat: _Chat,
+        message: UserMessage,
+        sink: TurnSink,
+        deadline: float | None = None,
     ) -> bool:
         """One prompt. True when the agent ended it normally (`end_turn`)."""
         chat.context_used = None
@@ -1655,11 +1737,10 @@ class AcpSession:
             # Last, so the agent's first text block stays the user's message.
             blocks.append({"type": "text", "text": "\n".join(chat.declines)})
         try:
-            result = await asyncio.wait_for(
-                self._prompt(conn, chat, blocks, meta=side.meta if side else None),
-                self._spec.turn_timeout,
+            result = await self._prompt_by(
+                conn, chat, blocks, side.meta if side else None, deadline
             )
-        except TimeoutError:
+        except _TurnDeadlineError:
             # The prompt is still in flight and the agent has it. Cancelling settles
             # the open permission requests and asks the agent to wind down; the next
             # turn waits for the prompt to return (`_settle`).
@@ -1783,6 +1864,10 @@ class AcpSession:
             model=chat.applied_model,
             meta=meta or None,
         )
+
+
+class _TurnDeadlineError(Exception):
+    """The turn's deadline (`AgentSpec.turn_timeout`) passed with the prompt still in flight."""
 
 
 def _seconds(value: float | None) -> str:

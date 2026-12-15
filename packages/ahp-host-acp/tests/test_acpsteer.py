@@ -149,3 +149,37 @@ def test_steer_method_option_is_validated(tmp_path: Path) -> None:
     for bad in ("", "  ", 5, ["_x"]):
         with pytest.raises(ConfigError):
             provider_from_options({"command": ["agent"], "steer_method": bad}, roots, tmp_path)
+
+
+async def test_queued_follow_ups_are_reported_when_the_turn_task_is_cancelled(
+    tmp_path: Path,
+) -> None:
+    session, _ = await _session(tmp_path, None)
+    release = tmp_path / "never"
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text=f"held {release}"), sink))
+    try:
+        await _ready(sink)
+        assert await session.steer(CHAT, UserMessage(text="later", chat_uri=CHAT)) is True
+        turn.cancel()  # the host cancelling the turn task
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+    finally:
+        release.write_text("go")
+        await session.aclose()
+    assert any("queued steering" in str(e[1]) for e in sink.events if e[0] == "notice")
+
+
+async def test_queued_follow_ups_are_reported_when_the_session_closes(tmp_path: Path) -> None:
+    session, _ = await _session(tmp_path, None)
+    release = tmp_path / "release"
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text=f"held {release}"), sink))
+    try:
+        await _ready(sink)
+        assert await session.steer(CHAT, UserMessage(text="later", chat_uri=CHAT)) is True
+        await session.aclose()
+        assert any("queued steering" in str(e[1]) for e in sink.events if e[0] == "notice")
+    finally:
+        release.write_text("go")
+        await asyncio.wait({turn}, timeout=10)

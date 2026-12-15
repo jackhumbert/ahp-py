@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -155,3 +156,38 @@ def test_client_ext_prefixes_option_is_validated(tmp_path: Path) -> None:
             provider_from_options(
                 {"command": ["agent"], "client_ext_prefixes": bad}, roots, tmp_path
             )
+
+
+class _BlockingPublisher(RelayingPublisher):
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.asked = asyncio.Event()
+        self.cancelled = False
+
+    async def relay_to_client(self, method: str, params: Mapping[str, Any]) -> Any:
+        self.asked.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+
+
+async def test_a_cancelled_turn_stops_waiting_for_the_client(tmp_path: Path) -> None:
+    publisher = _BlockingPublisher()
+    session = await _session(tmp_path, publisher)
+    sink = RecordingSink()
+    items = [{"method": "_acme/ask", "params": {}}]
+    turn = asyncio.create_task(
+        session.send_user_message(UserMessage(text="clients " + json.dumps(items)), sink)
+    )
+    try:
+        await asyncio.wait_for(publisher.asked.wait(), timeout=10)
+        await session.cancel_chat("ahp-chat:/1")
+        await asyncio.wait_for(turn, timeout=10)
+    finally:
+        await session.aclose()
+    assert publisher.cancelled
+    # the agent was answered an error, not left waiting
+    [got] = json.loads("".join(str(e[1]) for e in sink.events if e[0] == "text"))
+    assert got["error"]["code"] == -32800

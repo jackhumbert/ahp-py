@@ -141,8 +141,12 @@ other exception is answered `-32603`. The longest matching prefix answers. `Clie
 (`register`, `on`, `unregister`, `prefixes`) is the same table, for a client wired by hand through
 `AhpClient.set_server_request_handler(extensions.server_request_handler())`. The host picks one client
 of the session per request: among those that advertised a matching prefix and may drive the session,
-the active client, else the one that connected last. Because the request carries what the agent was
-doing, advertise only prefixes you mean to answer.
+the active client, else the most recently connected client of the session's owner (a `drive`
+grantee is asked only as the active client). The prefixes are advertised when the client connects
+or reconnects, so `ClientExtensions.register` after that changes what is answered but not what the
+host knows to ask. Because the request carries what the agent was doing, advertise only prefixes
+you mean to answer. A handler's `RpcError` keeps its code and message; any other exception is
+answered with a generic `-32603` message and its detail is logged on the client.
 
 ### Model responses (`ext-model-responses`)
 

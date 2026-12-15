@@ -873,9 +873,10 @@ session's clients, as the server-to-client request `ahp-py/clientExtension`
 client opts in by advertising `_meta["ahp-py/clientExtensions"] = {"prefixes": ["_acme/"]}` in
 `initialize` (or `reconnect`). The host asks only a client that advertised a matching prefix,
 is subscribed to the session and may drive it under the policy (a `view` grantee is never
-asked); of those the session's active client, else the one that connected last, and
+asked); of those the session's active client, else the session owner's client that connected last (a
+`drive` grantee only as the active client), and
 `NoRelayClientError` when there is none. The provider side is `RelaysToClients` on the session
-publisher; it times out after `core.client_ext.RELAY_TIMEOUT` seconds.
+publisher; it times out after `Host.client_relay_timeout` seconds (default `core.client_ext.RELAY_TIMEOUT`).
 
 A refused write gets what a stranger gets: `rejectionReason: "rejected by policy"` for an action,
 `PermissionDenied` for a command. The exact owner-only action list is `OWNER_ONLY_ACTIONS` in

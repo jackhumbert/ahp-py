@@ -477,6 +477,7 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
             "session/request_permission",
             {"sessionId": session_id, "toolCall": asked, "options": PERMISSION_OPTIONS},
         )
+        log("permission_reply", reply.get("result"))
         text(session_id, f"chose {chosen(reply)}")
         return {"stopReason": "end_turn"}
     if (answer := mcp_scenario(session_id, words.split("\n", 1)[0])) is not None:

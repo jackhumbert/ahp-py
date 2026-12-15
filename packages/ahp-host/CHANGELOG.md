@@ -19,8 +19,9 @@ versions each release speaks.
   result. A client opts in by advertising the method prefixes it answers in
   `_meta["ahp-py/clientExtensions"]` at `initialize` or `reconnect` (`Connection.ext_prefixes`). Only
   such a client that is subscribed to the session and may dispatch to it under the policy is
-  asked (a `view` grantee never is); the session's active client is preferred, then the one that
-  connected last (`core.client_ext.choose_client`). No client is `NoRelayClientError`; a client's
+  asked (a `view` grantee never is); the session's active client is preferred, else the owner's client that connected last, and a
+  `drive` grantee is asked only as the active client (a security decision: an answer steers the
+  owner's agent; `core.client_ext.choose_client`). `Host.client_relay_timeout` sets the wait. No client is `NoRelayClientError`; a client's
   error, a timeout (`RELAY_TIMEOUT`, 120 s) or a dropped connection is `ClientRelayError`.
   `Sequencer.subscribers_of` is new. `tests/integration/test_client_ext_relay.py`.
 

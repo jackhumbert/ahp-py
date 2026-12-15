@@ -8,11 +8,14 @@ Who is asked, for an agent request *method* in one session:
 
 1. Only a connection that advertised a prefix of *method* when it initialized or reconnected.
    A client that did not opt in is never sent the request, whatever it is subscribed to.
-2. Only one the policy lets dispatch to the session (the host checks that before it calls
-   :func:`choose_client`). A viewer cannot answer: its answer would steer an agent it cannot
-   drive, and the request carries what the agent was doing.
-3. Of those, the session's active client (``SessionState.activeClients``, the last one listed
-   when there are several), else the connection that joined most recently.
+2. Only one the policy lets dispatch to the session, and that is either the session's active
+   client (``SessionState.activeClients``) or a client of the session's owner (the same
+   principal that created it; with no principals, any). The host checks both before it calls
+   :func:`choose_client`. A viewer cannot answer, and a drive grantee only when it is the
+   active client: an answer steers the owner's agent, and the request carries what that
+   agent was doing.
+3. Of those, the active client (the last one listed when there are several), else the owner's
+   connection that joined most recently.
 """
 
 from __future__ import annotations

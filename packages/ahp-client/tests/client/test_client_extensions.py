@@ -18,6 +18,7 @@ from ahp_client import connect
 from ahp_client.client import ClientConfig
 from ahp_client.client.errors import InvalidParams, MethodNotFound, PermissionDenied, RpcError
 from ahp_client.serve import ClientExtensionRequest, ClientExtensions
+from ahp_client.serve.extensions import EXTENSION_FAILED
 from ahp_client.testing import FakeRpcError, echo_host
 
 from ._sibling import requires_sibling_host
@@ -177,3 +178,15 @@ async def test_the_sibling_host_relays_an_agents_request_to_this_client() -> Non
             await stock.open_session(session.uri)
     finally:
         await host.aclose()
+
+
+async def test_an_unexpected_exception_is_answered_generically() -> None:
+    async def boom(request: ClientExtensionRequest) -> Any:
+        raise RuntimeError("secret /home/me/token")
+
+    extensions = ClientExtensions({"_acme/": boom})
+    with pytest.raises(RpcError) as raised:
+        await extensions.handle(request_params(SESSION, "_acme/ask", {}))
+    assert raised.value.code == -32603
+    assert raised.value.message == EXTENSION_FAILED
+    assert "secret" not in str(raised.value)

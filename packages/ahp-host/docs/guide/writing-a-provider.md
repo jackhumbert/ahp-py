@@ -477,7 +477,8 @@ handler of your own win before you relay.
 Only a client that advertised a prefix of `method` when it initialized (`_meta["ahp-py/clientExtensions"]
 = {"prefixes": [...]}`) is asked, and only one subscribed to the session that the policy lets
 dispatch to it: a `view` grantee never answers for an agent it cannot drive. Among those the
-session's active client is asked, else the one that connected last. With none it raises
+session's active client is asked, else the owner's client that connected last; a `drive` grantee
+only when it is the active client. With none it raises
 `NoRelayClientError` (answer the agent as you would any unknown method); a client's error is a
 `ClientRelayError` carrying its code and message, and so is a timeout
 (`ahp_host.core.client_ext.RELAY_TIMEOUT`) or a dropped connection, with `-32603`. The agent's

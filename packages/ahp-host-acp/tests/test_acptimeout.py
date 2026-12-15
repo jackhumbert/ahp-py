@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from ahp_host.provider.base import UserMessage
@@ -95,3 +97,84 @@ def test_turn_timeout_is_a_config_file_key(tmp_path: Path) -> None:
     config.write_text('command = ["agent"]\nturn_timeout = 90\n')
     provider = from_config(config, roots=[tmp_path], state_dir=tmp_path / "state")
     assert provider.spec.turn_timeout == 90.0
+
+
+class _AskingSink(RecordingSink):
+    """A user who never answers a permission question; records that it was withdrawn."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked = asyncio.Event()
+        self.withdrawn = False
+
+    async def confirm_tool_call(self, call: Any) -> Any:
+        self.asked.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.withdrawn = True
+            raise
+
+
+async def test_a_timeout_during_a_permission_question_answers_cancelled(tmp_path: Path) -> None:
+    log = tmp_path / "log"
+    session = await _session(tmp_path, 0.5, log)
+    sink = _AskingSink()
+    asked = {"toolCallId": "t1", "title": "Run it", "kind": "execute", "status": "pending"}
+    try:
+        await session.send_user_message(UserMessage(text="permission " + json.dumps(asked)), sink)
+        # the agent's answer is logged once it has been given
+        for _ in range(500):
+            if "permission_reply" in log.read_text():
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        await session.aclose()
+    assert sink.asked.is_set()
+    assert sink.withdrawn
+    [reply] = [
+        json.loads(line)["params"]
+        for line in log.read_text().splitlines()
+        if json.loads(line)["method"] == "permission_reply"
+    ]
+    assert reply == {"outcome": {"outcome": "cancelled"}}
+    assert next(e for e in sink.events if e[0] == "failed")[2] == "acp.turnTimeout"
+
+
+async def test_a_prompt_done_at_the_deadline_is_used_not_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = tmp_path / "log"
+    session = await _session(tmp_path, 30, log)
+    real_wait = asyncio.wait
+
+    async def timer_fired_after_the_prompt_finished(tasks: Any, timeout: Any = None) -> Any:
+        await real_wait(tasks)  # the prompt completes ...
+        return set(), set(tasks)  # ... but the wait reports the timeout
+
+    monkeypatch.setattr("ahp_host_acp.provider.asyncio.wait", timer_fired_after_the_prompt_finished)
+    try:
+        sink = await _turn(session, "hello")
+    finally:
+        await session.aclose()
+    assert not [e for e in sink.events if e[0] == "failed"]
+    assert "session/cancel" not in _methods(log)
+
+
+async def test_one_deadline_covers_the_follow_ups(tmp_path: Path) -> None:
+    session = await _session(tmp_path, 1.5, tmp_path / "log")
+    release = tmp_path / "release"
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text=f"held {release}"), sink))
+    try:
+        while "ready" not in "".join(str(e[1]) for e in sink.events if e[0] == "text"):
+            await asyncio.sleep(0.01)
+        # a follow-up that would keep the turn going past the deadline on its own
+        assert await session.steer("ahp-chat:/1", UserMessage(text="slow", chat_uri="ahp-chat:/1"))
+        await asyncio.sleep(1.0)
+        release.write_text("go")  # the first prompt ends inside the deadline; "slow" never does
+        await asyncio.wait_for(turn, timeout=10)
+    finally:
+        await session.aclose()
+    failed = [e for e in sink.events if e[0] == "failed"]
+    assert [e[2] for e in failed] == ["acp.turnTimeout"]

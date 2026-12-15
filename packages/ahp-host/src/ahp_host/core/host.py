@@ -2361,6 +2361,10 @@ class Host:
         #: sent in either direction" -- and a client publishes plugin URIs that
         #: only the client can read.
         self.outbound = OutboundRequests()
+        #: Seconds a relayed agent request (`RelaysToClients`) waits for its client; ``None`` waits
+        #: for as long as the connection lives. A plain attribute, so a test or an embedder can
+        #: shorten it after construction.
+        self.client_relay_timeout: float | None = RELAY_TIMEOUT
         self._sessions: dict[str, _Session] = {}
         #: Set by `aclose` once it has persisted every session: from then on
         #: `_persist` writes nothing (see there).
@@ -4487,11 +4491,16 @@ class Host:
         # A drive-level action as the probe: a connection the policy would not let prompt or
         # cancel on this session must not be able to answer for its agent.
         probe = {"type": "chat/turnCancelled"}
+        session = self._sessions.get(session_uri)
+        owner = session.principal if session is not None else None
         candidates = [
             connection
             for connection in list(self._connections)
             if connection in watching
             and self.policy.may_dispatch(connection.info, session_uri, probe)
+            # The session's active client, or a client of its owner: a drive grantee that is
+            # not the active client is never asked, so it cannot answer for the owner's agent.
+            and (connection.client_id in active or self._principal_of(connection) == owner)
         ]
         chosen = choose_client(candidates, method, active)
         if chosen is None:
@@ -4502,7 +4511,7 @@ class Host:
                 CLIENT_EXTENSION_METHOD,
                 request_params(session_uri, method, params),
                 send=chosen.enqueue,
-                timeout=RELAY_TIMEOUT,
+                timeout=self.client_relay_timeout,
             )
         except errors.AhpError as error:
             raise ClientRelayError(error.code, error.message, error.data) from error

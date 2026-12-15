@@ -1529,9 +1529,10 @@ class RelaysToClients(Protocol):
     ``{channel, session, method, params}``, and returns that client's result.
 
     The client is chosen among those subscribed to the session that the policy lets
-    dispatch to it (a `view` grantee is never asked), preferring a session's active
-    client, then the one that connected last. With none, `NoRelayClientError`; a client's
-    error, a timeout (`core.client_ext.RELAY_TIMEOUT` seconds) or its connection
+    dispatch to it and that are the session's active client or a client of its owner (a
+    `view` grantee is never asked; a `drive` grantee only as the active client), preferring
+    the active client, then the owner's that connected last. With none, `NoRelayClientError`;
+    a client's error, a timeout (`core.client_ext.RELAY_TIMEOUT` seconds) or its connection
     dropping is `ClientRelayError`. Never call it from inside `FollowsActiveClients`
     callbacks (see `ReadsClientPlugins`).
     """

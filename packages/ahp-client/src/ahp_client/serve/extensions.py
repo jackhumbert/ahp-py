@@ -16,11 +16,15 @@ prefix winning.
 
 A handler returns the result for the agent; it raises :class:`RpcError` for an error with a
 specific code and message (the agent gets both), and anything else it raises is answered as
-``-32603`` with the exception's text.
+``-32603`` with the generic message :data:`EXTENSION_FAILED`; the detail is logged here only.
+
+The prefixes are advertised when the client connects or reconnects. Registering one later
+changes what is answered, not what the host knows to ask.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,9 +37,13 @@ from ahp_protocol.ext.client_ext import (
 )
 
 from ahp_client.client.client import ServerRequestHandler
-from ahp_client.client.errors import InvalidParams, MethodNotFound
+from ahp_client.client.errors import InvalidParams, MethodNotFound, RpcError
 
-__all__ = ["ClientExtensionRequest", "ClientExtensions", "ExtensionHandler"]
+__all__ = ["EXTENSION_FAILED", "ClientExtensionRequest", "ClientExtensions", "ExtensionHandler"]
+
+#: The message of the ``-32603`` a handler's unexpected exception is answered with.
+EXTENSION_FAILED = "extension request failed"
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -91,7 +99,14 @@ class ClientExtensions:
         if prefix is None:
             raise MethodNotFound(-32601, f'no handler for extension method "{parsed["method"]}"')
         request = ClientExtensionRequest(parsed["session"], parsed["method"], parsed["params"])
-        return await self._handlers[prefix](request)
+        try:
+            return await self._handlers[prefix](request)
+        except RpcError:
+            raise
+        except Exception:
+            # The agent (and so the host) gets no exception text: it may name paths or secrets.
+            _log.exception("extension handler for %s failed", parsed["method"])
+            raise RpcError(-32603, EXTENSION_FAILED) from None
 
     def server_request_handler(
         self, otherwise: Callable[[str, Mapping[str, Any]], Awaitable[Any]] | None = None
