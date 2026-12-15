@@ -16,7 +16,9 @@ the surface's own `clientId`. From then on it relays:
   node's catalogue actions passed through. A new automation goes to the node
   its folder names; everything after follows the automation's owner.
 * **Host-initiated requests** (a node reading a client-side resource, an
-  elicitation) go back to the surface and their answer back to the node.
+  elicitation) go back to the surface and their answer back to the node. An
+  agent's extension request (`ahp-py/clientExtension`) goes only to a surface
+  that holds the session and advertised its prefix (`_check_client_extension`).
 * **Search** is the gateway's own channel too: a `createSearch` is split over the
   nodes and their results merged (`ahp_gateway.core.search`).
 * **Telemetry** is the gateway's own channel per OTel signal, fanned in from
@@ -66,6 +68,12 @@ from ahp_protocol.errors import (
     invalid_params,
     provider_not_found,
     unsupported_protocol_version,
+)
+from ahp_protocol.ext.client_ext import (
+    CLIENT_EXTENSION_METHOD,
+    matches,
+    parse_client_extension,
+    prefixes_of,
 )
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
 from ahp_protocol.ext.model_responses import CREATE_MODEL_RESPONSE_METHOD
@@ -357,6 +365,10 @@ class _SurfaceConnection:
         self.client_info: Mapping[str, Any] | None = None
         #: The surface's `locale`, which the nodes localise option labels by.
         self.locale: str | None = None
+        #: The agent extension prefixes the surface advertised at `initialize` or `reconnect`
+        #: (`ahp-py/clientExtensions`): passed on to every node link, and what a node's
+        #: `ahp-py/clientExtension` request is held to (`_check_client_extension`).
+        self.ext_prefixes: tuple[str, ...] = ()
         self.records: dict[str, NodeRecord] = {}
         self.clock = GatewayClock()
         self.owners = ChannelOwners()
@@ -806,6 +818,7 @@ class _SurfaceConnection:
             chosen,
             client_info if isinstance(client_info, Mapping) else None,
             locale if isinstance(locale, str) else None,
+            ext_prefixes=prefixes_of(params),
         )
 
         snapshots: list[dict[str, Any]] = []
@@ -856,6 +869,8 @@ class _SurfaceConnection:
         version: str,
         client_info: Mapping[str, Any] | None,
         locale: str | None = None,
+        *,
+        ext_prefixes: tuple[str, ...] = (),
     ) -> None:
         """Authenticate, then open a link to every node the principal may use.
 
@@ -875,6 +890,7 @@ class _SurfaceConnection:
         pt = self.gateway.passthrough_node
         self.passthrough_node = pt(principal) if callable(pt) else pt
         self.client_info, self.locale = client_info, locale
+        self.ext_prefixes = ext_prefixes
 
         # Admission before AHP (invariant 2): only nodes the registry admits
         # this principal to are ever dialed, so the rest cannot even appear.
@@ -908,7 +924,12 @@ class _SurfaceConnection:
             self.clock = GatewayClock(last_seen)
         # No `protocolVersions` to negotiate: adopt the most preferred, as the
         # sibling host does.
-        await self._admit(params.get("clientId"), self.gateway.supported_versions[0], None)
+        await self._admit(
+            params.get("clientId"),
+            self.gateway.supported_versions[0],
+            None,
+            ext_prefixes=prefixes_of(params),
+        )
 
         wanted = [
             canonical_channel(uri)
@@ -988,6 +1009,7 @@ class _SurfaceConnection:
                 protocol_version=self.version,
                 client_info=self.client_info,
                 locale=self.locale,
+                ext_prefixes=self.ext_prefixes,
             )
 
         gateway = self.gateway
@@ -2081,7 +2103,34 @@ class _SurfaceConnection:
         node = self.nodes.get(node_id)
         return node.path_root if node is not None else None
 
+    def _check_client_extension(self, node_id: str, params: Mapping[str, Any]) -> None:
+        """Refuse a node's `ahp-py/clientExtension` unless this surface may answer it.
+
+        The node picks the client itself, but a node is not trusted to: what an agent sent
+        reaches the surface, and the surface's answer steers that agent. So the surface is
+        asked only when the session is one of this node's, this surface holds a subscription
+        to it through this node, the method is under a prefix this surface advertised, and the
+        session may be driven here (`_check_run_access`). Each refusal is `-32009`, which the
+        node hands the agent as the client's error.
+        """
+        parsed = parse_client_extension(params)
+        session = canonical_channel(parsed["session"])
+        node = self.nodes.get(node_id)
+        if (
+            node is None
+            or self.owners.owner_of(session) != node_id
+            or session not in node.subscribed
+            or session not in self.subscriptions
+        ):
+            raise AhpError(_REFUSED, "this connection does not hold that session")
+        if not matches(self.ext_prefixes, parsed["method"]):
+            raise AhpError(_REFUSED, "this connection did not advertise that extension prefix")
+        self._check_run_access(session, write=True)
+
     async def _node_request(self, node_id: str, method: str, params: Mapping[str, Any]) -> Any:
+        relayed = method == CLIENT_EXTENSION_METHOD
+        if relayed:
+            self._check_client_extension(node_id, params)
         request_id = self.next_outbound_id
         self.next_outbound_id += 1
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
@@ -2092,7 +2141,10 @@ class _SurfaceConnection:
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "method": method,
-                "params": self._qualify(params, node_id, self._path_root(node_id)),
+                # The agent's own params are the agent's: no file URI in them is rewritten.
+                "params": dict(params)
+                if relayed
+                else self._qualify(params, node_id, self._path_root(node_id)),
             }
         )
         try:
@@ -2103,6 +2155,8 @@ class _SurfaceConnection:
         finally:
             self.outbound.pop(request_id, None)
             self.outbound_nodes.pop(request_id, None)
+        if relayed:
+            return result
         try:
             return unqualify_file_uris(
                 result, node_id, self._path_root(node_id), flat=self.flat_places

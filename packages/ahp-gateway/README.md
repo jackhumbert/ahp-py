@@ -92,6 +92,17 @@ asked about, and its file roots are in its own path space.
 - **Limit.** `Gateway(max_searches=8)` bounds concurrent searches per connection; one more is
   PermissionDenied naming the limit.
 
+## Agent extension requests
+
+A surface that answers an agent's extension requests (`ahp_client`'s `connect(extensions={"_acme/":
+handler})`, advertised as `_meta["ahp-py/clientExtensions"]` at `initialize` or `reconnect`) gets the
+requests its session's node relays as `ahp-py/clientExtension`. The gateway passes the surface's prefixes
+to the node on that surface's own node link, so the node's rule for which client answers sees them, and
+forwards the request, the surface's result or error, unchanged. It asks a surface only for a session of
+that node which the surface holds a subscription to, under a prefix it advertised, and which it may drive;
+anything else is refused with `-32009`. A request in flight fails when the node or the surface drops, and
+after `request_timeout`.
+
 ## Slow surfaces
 
 Each surface connection queues at most `Gateway(outbox_limit=2048)` frames for its socket. A surface

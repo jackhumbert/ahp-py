@@ -94,7 +94,11 @@ handshake (`relay/`); everything session-level rides AHP untouched.
    a session on a node at all; the node's OS gates what that session can
    touch. Neither check is deferred into the other's layer.
 3. **Gateway↔node is just AHP.** No private action types, no extension
-   handshake, no header the sibling host does not already speak.
+   handshake, no header the sibling host does not already speak. The one
+   thing passed through is what the sibling host itself speaks: the surface's
+   `ahp-py/clientExtensions` prefixes in the node link's handshake, and the
+   node's `ahp-py/clientExtension` request, which the gateway holds to the
+   surface's subscriptions and advertised prefixes before relaying it.
 4. **Never advertise a capability we do not implement** - the family
    invariant, and it doubles here: the gateway advertises to the surfaces
    what the fleet can do, not what one node can.

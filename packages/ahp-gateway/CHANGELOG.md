@@ -6,6 +6,21 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — relaying an agent's extension requests (`ahp-py/clientExtension`)
+
+- A node's `ahp-py/clientExtension` request reaches the surface connection that holds the session, and
+  its result or error goes back to the node (and on to the agent) unchanged; the agent's params and the
+  surface's result are opaque, so no file URI in them is rewritten. The surface's extension prefixes
+  (`_meta["ahp-py/clientExtensions"]` at `initialize` and at `reconnect`) are passed on in that surface's
+  own node link handshake (`open_node_link(ext_prefixes=)`), so the node's choice of which client answers
+  sees them, and a reconnect replaces what an earlier connection advertised.
+- Security-relevant: the node is not trusted to choose. The gateway asks the surface only when the session
+  is one of that node's, the surface holds a subscription to it through that node, the method is under a
+  prefix that surface advertised, and the session may be driven here (`_check_run_access`); every
+  refusal is `-32009`, handed to the agent as the client's error. A node that drops or a surface that
+  disconnects fails the request, as for any node-to-surface request, and `request_timeout` bounds it.
+  `tests/test_client_extension_relay.py`.
+
 ### Changed - `multipleChatProviders` is advertised when any node has it
 
 - One node without it no longer disables it fleet-wide. A `createChat` with a `provider` on a session whose node lacks it is refused by the gateway (`InvalidParams` naming the node, as a bare host answers) before forwarding or claiming the chat URI.

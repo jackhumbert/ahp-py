@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
 from ahp_client import AhpClient, AhpClientError, ClientConfig, RpcError
@@ -238,14 +238,24 @@ async def open_node_link(
     event_buffer: int = 4096,
     client_info: Mapping[str, Any] | None = None,
     locale: str | None = None,
+    ext_prefixes: Sequence[str] = (),
 ) -> AhpNodeLink:
     """Connect and handshake. The node sees the surface's own `clientId`.
 
     Passing the surface's id through, rather than minting a gateway id, is what
     keeps the node's view coherent without rewriting: `activeClient`, action
     `origin`s and claims all name the client the surface knows itself as.
+
+    *ext_prefixes* are the agent extension method prefixes the surface advertised
+    (`ahp-py/clientExtensions`), passed on in the link's own handshake so the node's
+    choice of which client answers a request can see them. The link is the surface's
+    alone, so they are exactly what that surface answers.
     """
-    config = ClientConfig(protocol_versions=(protocol_version,), event_buffer=event_buffer)
+    config = ClientConfig(
+        protocol_versions=(protocol_version,),
+        event_buffer=event_buffer,
+        ext_prefixes=tuple(ext_prefixes),
+    )
     link = AhpNodeLink(node_id, AhpClient(transport, config))
     await link.start(
         client_id=client_id,

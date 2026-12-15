@@ -41,6 +41,15 @@ untrusted frames.
   no registration or heartbeat handshake exists yet, so there is nothing for a
   node to authenticate to.
 
+## Requests a node makes of a surface
+
+A node may send a surface a request (a resource read, an elicitation, and an agent's extension request,
+`ahp-py/clientExtension`). The last carries what an agent was doing and its answer steers that agent, so the
+gateway does not take the node's choice of surface on trust: it forwards one only when the session is that
+node's, this surface holds a subscription to it through that node, the method is under a prefix this
+surface advertised, and the session may be driven here; otherwise `-32009`. The agent's params and the
+surface's result are relayed unchanged (`_check_client_extension`).
+
 ## Authentication
 
 `Gateway(authenticate=...)` is required. It receives a `ConnectionInfo`
