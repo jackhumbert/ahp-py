@@ -58,7 +58,7 @@ class NodeUnavailableError(AhpError):
     """The node could not be reached, or its link has closed."""
 
     def __init__(self, node_id: str, detail: str) -> None:
-        super().__init__(-32603, f"node {node_id!r} is unavailable: {detail}")
+        super().__init__(-32008, f"node {node_id!r} is unavailable: {detail}")
         self.node_id = node_id
 
 

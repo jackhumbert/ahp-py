@@ -401,7 +401,10 @@ that does name a session goes to that session's node, which decides.
 **Gaps that belong in the siblings:**
 
 - `AhpClient` forwards only the notification methods it models, so a new
-  upstream method would be dropped at the node edge. The `mcp://` channel's
+  upstream method would be dropped at the node edge. `tests/test_notification_methods.py`
+  enumerates every server-to-client method in the vendored `messages.ts` and
+  fails unless each is forwarded or in the client's `WINDOWED_METHODS` (never
+  offered, so never received), so a spec bump that adds one is caught. The `mcp://` channel's
   server-to-client MCP notifications are such methods today, which is why the
   surface's `mcpApps` capability is not passed on.
 - `AhpClient`'s `events()` tap is bounded. A drop closes the link rather than

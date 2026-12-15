@@ -6,6 +6,14 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Changed — a node that is not connected answers `NotFound`
+
+- "No node is connected", "node X is not connected" and a node's unavailability now answer `-32008` (`NotFound`) instead of `-32603`; the read-only node list uses the shared `_REFUSED` constant (`-32009`).
+
+### Added — dropped-notification guard
+
+- `tests/test_notification_methods.py` fails when the vendored upstream spec adds a server-to-client notification the node client neither forwards nor lists as deliberately not forwarded.
+
 ### Fixed — node-to-surface requests no longer wait forever
 
 - A request a node makes of the surface now fails with a JSON-RPC error when that node drops, and after `Gateway(request_timeout=120.0)` seconds with "surface did not answer in time"; a late surface reply is ignored.

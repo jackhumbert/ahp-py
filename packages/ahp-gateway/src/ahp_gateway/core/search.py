@@ -425,7 +425,7 @@ class Searches:
         self._by_sub[sub.uri] = (search, sub)
         try:
             if node is None:
-                raise AhpError(-32603, f"node {sub.node_id!r} is not connected")
+                raise AhpError(-32008, f"node {sub.node_id!r} is not connected")
             await node.link.request("createSearch", {"channel": sub.uri, "query": sub.query})
             result = await node.link.request("subscribe", {"channel": sub.uri})
             snapshot = result.get("snapshot") if isinstance(result, Mapping) else None

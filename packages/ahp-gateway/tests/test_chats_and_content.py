@@ -116,9 +116,10 @@ async def test_a_content_ref_whose_machine_is_gone_is_not_asked_elsewhere(
 
     await fleet.connector.sever("node-b")
     refused = await _refusal(raw, uri)
-    # Refused as gone - not `NotFound` from node-a, which was never asked:
-    # another host may mint the same string for different bytes.
-    assert refused.code == -32603
+    # Refused as gone (`NotFound`, naming node-b) - not an answer from node-a,
+    # which was never asked: another host may mint the same string for
+    # different bytes.
+    assert refused.code == -32008
     assert "node-b" in refused.message
     await raw.shutdown()
 

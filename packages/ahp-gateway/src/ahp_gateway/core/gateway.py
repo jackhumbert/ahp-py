@@ -724,7 +724,7 @@ class _SurfaceConnection:
             return {"entries": entries}
         if method == "resourceResolve":
             return {"uri": VIRTUAL_ROOT, "type": "directory"}
-        raise AhpError(-32009, "the list of nodes is read-only")
+        raise AhpError(_REFUSED, "the list of nodes is read-only")
 
     async def _node_roots(self, link: NodeLink) -> list[str]:
         """The named roots a node serves: the directories in its top-level listing.
@@ -1520,7 +1520,7 @@ class _SurfaceConnection:
             )
         ] or list(self.nodes)
         if not targets:
-            raise AhpError(-32603, "no node is connected")
+            raise AhpError(_NOT_FOUND, "no node is connected")
         outcomes = await asyncio.gather(
             *(self._call(node_id, "authenticate", params) for node_id in targets),
             return_exceptions=True,
@@ -1623,7 +1623,7 @@ class _SurfaceConnection:
                 if owner not in self.nodes:
                     # Known, and gone. Falling through would hand the request
                     # to whichever node the later rules pick - the wrong one.
-                    raise AhpError(-32603, f"node {owner!r} for {value} is not connected")
+                    raise AhpError(_NOT_FOUND, f"node {owner!r} for {value} is not connected")
                 return owner
         named = self._node_named_by_files(params)
         if named is not None:
@@ -1640,7 +1640,7 @@ class _SurfaceConnection:
     async def _call(self, node_id: str, method: str, params: Mapping[str, Any]) -> Any:
         node = self.nodes.get(node_id)
         if node is None:
-            raise AhpError(-32603, f"node {node_id!r} is not connected")
+            raise AhpError(_NOT_FOUND, f"node {node_id!r} is not connected")
         try:
             outgoing = self._unqualify(params, node_id)
         except ForeignUriError as exc:
@@ -1685,7 +1685,7 @@ class _SurfaceConnection:
             self.content_owners.claim(node_id, {uri})
             return result
         if not failures:
-            raise AhpError(-32603, "no node is connected")
+            raise AhpError(_NOT_FOUND, "no node is connected")
         # The most telling refusal: a node that has it but will not share it
         # says more than the ones that never had it.
         raise next((exc for exc in failures if exc.code != _NOT_FOUND), failures[0])
