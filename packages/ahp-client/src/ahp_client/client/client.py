@@ -411,6 +411,7 @@ class AhpClient(CommandsMixin):
         *,
         delivery: Mapping[str, Any] | None = None,
         view: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> tuple[JsonObject, Subscription]:
         """Subscribe and return ``(result, subscription)``.
 
@@ -428,6 +429,8 @@ class AhpClient(CommandsMixin):
             params["delivery"] = dict(delivery)
         if view is not None:
             params["view"] = dict(view)
+        if meta:
+            params["_meta"] = dict(meta)
         try:
             raw = await self.request("subscribe", params)
             result: JsonObject = raw if isinstance(raw, dict) else {}

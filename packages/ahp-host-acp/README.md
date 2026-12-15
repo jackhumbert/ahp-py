@@ -245,6 +245,7 @@ ollama.com with `OLLAMA_API_KEY`.
 | `turn_timeout` | Seconds a turn may run. A turn that exceeds it is cancelled (`session/cancel`) and ends with an error that says so; the session stays usable for the next turn. One deadline covers the whole turn, steering follow-ups included, and runs from the first prompt's dispatch, so time waiting for a user's answer to a permission request counts; a cancelled turn also stops any relayed client request waiting on its answer. Default: no deadline. |
 | `steer_method` | The agent's own JSON-RPC method for steering a running turn (ACP has no standard one). A steering message sent while a turn runs goes to the agent as a request with that method and `{"sessionId": <ACP session id>, "prompt": [<ACP content blocks>]}`; an error from the agent is shown on the turn and the message then runs as the next turn. Unset (default): the message is queued and sent as the next `session/prompt` when the running turn ends, as a follow-up and not an interruption. |
 | `client_ext_prefixes` | Method prefixes (each starting with `_`) of the agent's extension requests to relay to a connected client when no `ext_handlers` entry answers them; see "Extension requests from the agent". Default: none, so every unhandled `_` method is refused as not found. |
+| `forward_meta` | `true` passes a client's `_meta` to the agent; see "Client `_meta`". Default `false`. |
 | `[[mcp_servers]]` | MCP servers for the agent to connect to: `name`, and `command` (a list, or one string split shell-style; its program is looked up on `PATH`) with an optional `[mcp_servers.env]` table; or `type = "http"` / `"sse"` with `url` and an optional `[mcp_servers.headers]` table, given only to an agent that says it takes that transport. |
 | `[roots]` / `--root NAME=PATH` (repeatable) | Named folders. Clients browse (read-only) a small tree of them; sessions may start in any. |
 | `root` / `--root PATH` | One unnamed folder, served as itself. |
@@ -332,7 +333,7 @@ provider = from_config(roots={"work": "~/work"}, command=["opencode", "acp"])
 The file is the config file described under Run it; `port`, `bind`,
 `token_file` and `verbose` are ignored in it (as keywords they are refused, like
 any unknown option). Keyword options (`provider_id`,
-`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `turn_timeout`, `steer_method`, `client_ext_prefixes`, `env`, `models`, `model_command`,
+`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `turn_timeout`, `steer_method`, `client_ext_prefixes`, `forward_meta`, `meta_filter`, `env`, `models`, `model_command`,
 `config_options`, `mcp_servers`) override the file, `roots=` (a path, a list of
 paths or a name -> path table) overrides its root, and `state_dir=` its
 state directory.
@@ -388,6 +389,31 @@ not found", as without the setting.
 This is a security-relevant path: what the agent sent reaches the client, and the client's answer
 reaches the agent. Relay only prefixes whose requests you are willing to show every client that
 may drive the session. The agent's own `fs/*` and `terminal/*` are never relayed.
+
+## Client `_meta`
+
+A client can send `_meta` with `createSession`, with `subscribe` (`Client.open_session(uri, meta=)`)
+and with a message (`Chat.prompt(meta=)`). With `forward_meta` (`AgentSpec.forward_meta`, a
+config-file key too) the adapter passes it to the agent as `_meta`: `createSession`'s on
+`session/new`, the latest `subscribe` `_meta` of a client that may drive the session on
+`session/resume` or `session/load` when a restored session's agent is reopened, and the message's
+on `session/prompt`. A side chat's seed `_meta` wins a clash, a fork gets none, and a steering message
+sent with `steer_method` carries none.
+
+This is a security decision, so it is off by default: a client can set any key, including ones
+your agent trusts (a tenant, a role, a feature switch). Keys in the `ahp-py/` namespace are never
+passed. Strip or override what the agent reserves with `AgentSpec.meta_filter`, a function
+`(method, meta) -> meta` called for each `_meta` that goes out with the ACP method
+(`session/new`, `session/resume`, `session/load` or `session/prompt`); it may drop or replace
+keys, an empty result sends no `_meta`, and a filter that raises sends none either. Python only:
+
+```python
+def only_trace(method: str, meta: dict) -> dict:
+    return {"trace": meta["trace"]} if "trace" in meta else {}
+
+
+AgentSpec(command=("my-agent", "acp"), forward_meta=True, meta_filter=only_trace)
+```
 
 ## The reference agent
 

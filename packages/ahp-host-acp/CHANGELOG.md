@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added — forwarding a client's `_meta` to the agent
+
+- `forward_meta` (config file, `acp` agent options, `AgentSpec.forward_meta`; default `false`)
+  passes a client's `_meta` to the agent: `createSession`'s into `session/new`, the latest
+  `subscribe` `_meta` of a client that may drive the session into `session/resume` or
+  `session/load` when a restored session's agent is reopened, and a message's `_meta` (as
+  `Chat.prompt(meta=)` sends it) into `session/prompt`. A side chat's own seed `_meta` wins a
+  clash. Security-relevant: a client can set any key, including ones the agent trusts, so it is
+  off by default; keys in the `ahp-py/` namespace are never passed; and
+  `AgentSpec.meta_filter(method, meta) -> meta` (Python only) is called for every `_meta` that
+  goes out, may drop or replace keys per ACP method, and a filter that raises passes nothing. The
+  embedder must strip or override whatever the agent reserves. A steering message sent with
+  `steer_method` carries no `_meta`. `tests/test_acpmeta.py`.
+
 ### Added — relaying the agent's extension requests to a client
 
 - `client_ext_prefixes` (config file, `acp` agent options, `AgentSpec.client_ext_prefixes`; method

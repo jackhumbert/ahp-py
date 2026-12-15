@@ -464,6 +464,14 @@ That runs in the publishing client's notification handler, and a read back to
 the same client would wait on a reply that handler is blocking. Schedule a task
 and read from there.
 
+### Reading the request's `_meta`
+
+`AgentSessionContext.meta` is the `_meta` the client put on `createSession` (for `create_session`)
+or, for `resume_session`, on its latest `subscribe` (kept only from a client that may drive the
+session). It is client-supplied: never trust a key in it, and hand it to an agent only when your
+embedder opted in and can strip or override the keys the agent reserves (`ahp-host-acp` does this
+with `forward_meta` and `meta_filter`). It is `None` when there was none.
+
 ### Asking a client to answer the agent's own request
 
 An agent that speaks a vendor protocol may send its client a request nobody on the host can

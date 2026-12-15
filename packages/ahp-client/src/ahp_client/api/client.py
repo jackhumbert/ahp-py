@@ -380,6 +380,7 @@ class Client:
         progress: bool = False,
         ready_timeout: float = 30.0,
         origin: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> Session:
         """Create a session and subscribe to it.
 
@@ -402,10 +403,17 @@ class Client:
         on behalf of -- an :func:`~ahp_protocol.ext.delegation.delegation_origin`.
         It is an ahp-py extension ahead of the spec, sent in
         ``_meta["ahp-py/origin"]``; a host that does not know it ignores it.
+
+        *meta* is sent as the request's ``_meta`` (the *origin* entry wins on a clash).
+        A host passes it to the agent only when the embedder opted in, as
+        ``ahp-host-acp`` does with ``AgentSpec.forward_meta``; otherwise it stays on the
+        wire. Do not put anything in it you would not hand to the agent.
         """
         from ahp_client.serve.resources import file_uri
 
         extra: dict[str, Any] = {}
+        if meta:
+            extra["_meta"] = dict(meta)
         if origin is not None:
             parsed = parse_delegation(origin)
             if parsed is None:
@@ -413,7 +421,7 @@ class Client:
                     "origin must be a delegation origin "
                     "(ahp_protocol.ext.delegation.delegation_origin)"
                 )
-            extra["_meta"] = {ORIGIN_META_KEY: parsed}
+            extra["_meta"] = {**extra.get("_meta", {}), ORIGIN_META_KEY: parsed}
         session_uri = uri or f"{provider}:/{uuid.uuid4()}"
         directories = (
             list(working_directories)
@@ -667,7 +675,11 @@ class Client:
         return utility_model_of(self.agents(), provider)
 
     async def open_session(
-        self, uri: str, *, tools: ClientToolHost | Sequence[Mapping[str, Any]] | None = None
+        self,
+        uri: str,
+        *,
+        tools: ClientToolHost | Sequence[Mapping[str, Any]] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> Session:
         """Attach to a session someone else created.
 
@@ -678,8 +690,13 @@ class Client:
         (`session/activeClientSet`) and runs them, exactly as
         :meth:`create_session` does for a session this client creates. It is
         how a client that restarted takes up a session's tools again.
+
+        *meta* is sent as the ``subscribe`` request's ``_meta``. A host that restores the
+        session's agent later passes the latest ``_meta`` of a subscriber that may drive
+        the session to the agent's resume, if the embedder opted in (see
+        :meth:`create_session`); a reconnect does not send it again.
         """
-        await self._runtime.subscribe(uri, "session")
+        await self._runtime.subscribe(uri, "session", meta=meta)
         session = Session(self, uri, "", owned=False)
         tool_host = self._tool_host(tools)
         if tool_host is not None:

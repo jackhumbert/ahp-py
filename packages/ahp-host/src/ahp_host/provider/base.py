@@ -654,6 +654,14 @@ class AgentSessionContext:
     #: Credentials a `RunCredentials` hook supplied for an unattended automation
     #: run, which has no connection to carry them. ``None`` for any other session.
     credentials: RunCredential | None = None
+    #: The ``_meta`` of the request that brought this agent session about: the
+    #: ``createSession`` request for :meth:`AgentProvider.create_session`, and for
+    #: :meth:`ResumableAgentProvider.resume_session` the latest ``subscribe`` ``_meta``
+    #: of a client that may drive the session. **Client-supplied, so untrusted.** The
+    #: host carries it and decides nothing; a provider that hands it to an agent must be
+    #: opted in by its embedder, who strips or replaces keys the agent trusts. ``None``
+    #: when there was none, and always for a provider that never reads it.
+    meta: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)

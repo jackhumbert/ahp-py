@@ -375,7 +375,9 @@ class HostRuntime:
         """
         return uri in self._subscriptions
 
-    async def subscribe(self, uri: str, reducer_name: str) -> None:
+    async def subscribe(
+        self, uri: str, reducer_name: str, *, meta: Mapping[str, Any] | None = None
+    ) -> None:
         """Subscribe and remember, so a reconnect brings it back.
 
         Tracked **before** the request goes out: subscribing while disconnected
@@ -398,6 +400,8 @@ class HostRuntime:
         other with no error anywhere: the survivor's state goes empty, its waits
         return instantly, and its dispatches vanish into a channel this client
         no longer receives.
+
+        *meta* rides on the request's ``_meta``; a reconnect re-subscribes without it.
         """
         existed = uri in self._subscriptions
         self._subscriptions[uri] = reducer_name
@@ -405,7 +409,7 @@ class HostRuntime:
         self._mirror.bind(uri, reducer_name)
         client = self.client()
         try:
-            result, _subscription = await client.subscribe(uri)
+            result, _subscription = await client.subscribe(uri, meta=meta)
         except RpcError:
             # Only what this call added: tearing down a channel another caller
             # was already subscribed to would blind them over our refusal.

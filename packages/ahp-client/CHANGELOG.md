@@ -6,6 +6,14 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `_meta` on `create_session` and `open_session`
+
+- `Client.create_session(..., meta=...)` sends the mapping as `createSession`'s `_meta` (the
+  `ahp-py/origin` entry wins a clash) and `Client.open_session(uri, meta=...)` as the `subscribe`
+  request's `_meta` (`AhpClient.subscribe(meta=)`, `HostRuntime.subscribe(meta=)`). A reconnect does
+  not send it again. What a host does with it is the host's decision: `ahp-host-acp` passes it to
+  the agent only when its embedder opted in. `tests/client/test_session_meta.py`.
+
 ### Added — answering an agent's extension requests
 
 - `connect(..., extensions={"_acme/": handler})` (or a `ClientExtensions`) answers the agent

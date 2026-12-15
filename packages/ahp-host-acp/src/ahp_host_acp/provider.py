@@ -120,6 +120,7 @@ from ahp_host_acp.changes import Diff, SessionEdits, diffs_of
 from ahp_host_acp.client_methods import ExtHandler
 from ahp_host_acp.client_tools import RelayTool
 from ahp_host_acp.mcp import McpServer
+from ahp_host_acp.meta import MetaFilter, screen
 from ahp_host_acp.options import AgentOptions, coerce, same
 from ahp_host_acp.paths import directory_of
 from ahp_host_acp.roots import Roots, as_roots
@@ -239,6 +240,19 @@ class AgentSpec:
     #: prefix at initialize; with none the agent is answered "method not found", as before.
     #: Empty (the default): nothing is relayed.
     client_ext_prefixes: tuple[str, ...] = ()
+    #: Pass a client's `_meta` to the agent: the ``createSession`` request's into
+    #: `session/new`, the latest ``subscribe`` ``_meta`` of a client that may drive the session
+    #: into `session/resume` / `session/load` when a restored session's agent is reopened, and
+    #: a message's `_meta` into `session/prompt`. **A security decision:** a client can set
+    #: any key, including ones the agent trusts, so it is off by default. Keys in the
+    #: ``ahp-py/`` namespace are never passed. The embedder must strip or override whatever
+    #: the agent reserves, with `meta_filter`. See :mod:`ahp_host_acp.meta`.
+    forward_meta: bool = False
+    #: ``(method, meta) -> meta``, called for each `_meta` this adapter passes on, with the ACP
+    #: method (``session/new``, ``session/resume``, ``session/load``, ``session/prompt``) and a
+    #: copy of the keys that survived. It returns what to pass on; an empty mapping drops all.
+    #: A filter that raises passes nothing. Python only, not a config-file key.
+    meta_filter: MetaFilter | None = None
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -609,6 +623,10 @@ class AcpSession:
     def _session_capability(self, name: str) -> bool:
         return self._agent is not None and self._agent.supports(name)
 
+    def _forwarded(self, method: str, meta: Any) -> dict[str, Any] | None:
+        """A client's `_meta` as it may go to the agent in *method* (:mod:`ahp_host_acp.meta`)."""
+        return screen(method, meta, self._spec.forward_meta, self._spec.meta_filter)
+
     def _mcp_servers(self) -> list[dict[str, Any]]:
         servers = (server.to_acp(self._capabilities) for server in self._spec.mcp_servers)
         return [server for server in servers if server is not None]
@@ -642,8 +660,17 @@ class AcpSession:
                 )
                 # The chat shows turns the new session never saw.
                 chat.turns = None
-            if chat.seed is not None and chat.seed.meta:
-                base["_meta"] = dict(chat.seed.meta)
+            # The create request's `_meta` belongs to the chat the session was created with;
+            # a side chat's own seed wins a clash.
+            created = (
+                self._forwarded("session/new", self.context.meta)
+                if chat is self._default and self.context.resume_state is None
+                else None
+            )
+            seeded = chat.seed.meta if chat.seed is not None else None
+            meta = {**(created or {}), **(seeded or {})}
+            if meta:
+                base["_meta"] = meta
             result = _mapping(await conn.request("session/new", base))
             session_id = result.get("sessionId")
             if not isinstance(session_id, str) or not session_id:
@@ -658,6 +685,16 @@ class AcpSession:
 
     async def _reattach(self, conn: AcpConnection, chat: _Chat, base: Mapping[str, Any]) -> bool:
         params = {**base, "sessionId": chat.acp_session_id}
+        method = "session/resume" if self._session_capability("resume") else "session/load"
+        # A restored session's latest `_meta` from a client that may drive it, not the
+        # create request's, which a restart no longer has.
+        opened = (
+            self._forwarded(method, self.context.meta)
+            if self.context.resume_state is not None
+            else None
+        )
+        if opened:
+            params["_meta"] = opened
         try:
             if self._session_capability("resume"):
                 result = await conn.request("session/resume", params)
@@ -1737,9 +1774,11 @@ class AcpSession:
             # Last, so the agent's first text block stays the user's message.
             blocks.append({"type": "text", "text": "\n".join(chat.declines)})
         try:
-            result = await self._prompt_by(
-                conn, chat, blocks, side.meta if side else None, deadline
-            )
+            sent = {
+                **(self._forwarded("session/prompt", message.raw.get("_meta")) or {}),
+                **(side.meta if side is not None and side.meta else {}),
+            }
+            result = await self._prompt_by(conn, chat, blocks, sent or None, deadline)
         except _TurnDeadlineError:
             # The prompt is still in flight and the agent has it. Cancelling settles
             # the open permission requests and asks the agent to wind down; the next

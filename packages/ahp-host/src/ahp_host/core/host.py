@@ -1834,6 +1834,12 @@ class _Delivery:
         return True
 
 
+def _meta_of(params: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A request's ``_meta`` as a copy, or ``None`` when absent, empty or not an object."""
+    meta = params.get("_meta")
+    return dict(meta) if isinstance(meta, Mapping) and meta else None
+
+
 @dataclass
 class _Session:
     uri: str
@@ -1936,6 +1942,9 @@ class _Session:
     #: Opaque provider state a previous run persisted. Round-tripped, never
     #: interpreted: only the provider knows what it means.
     resume_state: Mapping[str, Any] | None = None
+    #: The latest ``subscribe`` ``_meta`` of a client that may drive the session
+    #: (`Host._note_open_meta`), handed to the provider when the agent is resumed.
+    open_meta: Mapping[str, Any] | None = None
     #: `(plugin id, nonce)` pairs already expanded, so a republication with an
     #: unchanged nonce does not cost a round trip per child file.
     expanded_plugins: set[tuple[Any, Any]] = field(default_factory=set)
@@ -3779,12 +3788,34 @@ class Host:
         if not self._may_observe(connection, channel):
             raise errors.AhpError(-32009, f"Not permitted to observe {requested}")
         snapshot = await self.sequencer.subscribe(connection, channel)
+        self._note_open_meta(connection, channel, params)
         if snapshot is not None:
             # A URI-equivalent spelling is echoed back as the client sent it.
             snapshot = {**snapshot, "resource": requested}
         # A stateless or unknown channel yields `{}` -- the shape the spec gives
         # for channels that carry no snapshot.
         return {"snapshot": snapshot} if snapshot is not None else {}
+
+    def _note_open_meta(
+        self, connection: Connection, channel: str, params: Mapping[str, Any]
+    ) -> None:
+        """Keep a subscriber's ``_meta`` for the agent's next resume (`AgentSessionContext.meta`).
+
+        Only from a connection that could drive the session: one the policy lets cancel a
+        turn on it, and that is a client of its owner (any, when the session has no
+        principal). A viewer's ``_meta`` must never reach an agent another user is
+        driving, so a subscribe from anyone else leaves what is kept alone. The latest
+        qualifying subscribe wins; a subscribe with no ``_meta`` clears nothing.
+        """
+        meta = _meta_of(params)
+        session = self._sessions.get(channel)
+        if meta is None or session is None:
+            return
+        if not self.policy.may_dispatch(connection.info, channel, {"type": "chat/turnCancelled"}):
+            return
+        if session.principal is not None and self._principal_of(connection) != session.principal:
+            return
+        session.open_meta = meta
 
     # ─── session summaries ───────────────────────────────────────────────
     #
@@ -9081,6 +9112,7 @@ class Host:
                     else None
                 ),
                 config=params.get("config") or {},
+                meta=_meta_of(params),
                 active_client_id=active_client[0]["clientId"] if active_client else None,
                 client_tools=tuple(active_client[0]["tools"]) if active_client else (),
             )
@@ -10694,6 +10726,7 @@ class Host:
             config=dict(values) if isinstance(values, Mapping) else {},
             resume_state=session.resume_state,
             principal=session.principal,
+            meta=session.open_meta,
         )
         try:
             agent = await provider.resume_session(context)

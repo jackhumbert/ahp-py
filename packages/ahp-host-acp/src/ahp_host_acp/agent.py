@@ -76,6 +76,7 @@ from ahp_host_acp.config import (
     _command,
     _decline_feedback,
     _env_allow,
+    _forward_meta,
     _launcher,
     _mcp_servers,
     _models,
@@ -117,12 +118,14 @@ AGENT_OPTIONS = frozenset(
         "turn_timeout",
         "steer_method",
         "client_ext_prefixes",
+        "forward_meta",
         "env",
         "models",
         "model_command",
         "config_options",
         "mcp_servers",
         "ext_handlers",
+        "meta_filter",
     }
 )
 
@@ -153,6 +156,12 @@ def provider_from_options(options: Mapping[str, Any], roots: Roots, state_dir: P
             "ext_handlers must map method names starting with '_' to async callables"
             " (set it from Python, not in a config file)"
         )
+    meta_filter = options.get("meta_filter")
+    if meta_filter is not None and not callable(meta_filter):
+        raise ConfigError(
+            "meta_filter must be a callable (method, meta) -> meta (set it from Python,"
+            " not in a config file)"
+        )
     policy, client_methods = _policy(options)
     return AcpProvider(
         roots,
@@ -169,6 +178,8 @@ def provider_from_options(options: Mapping[str, Any], roots: Roots, state_dir: P
             turn_timeout=_turn_timeout(options),
             steer_method=_steer_method(options),
             client_ext_prefixes=_client_ext_prefixes(options),
+            forward_meta=_forward_meta(options),
+            meta_filter=meta_filter,
             env=_strings(options, "env"),
             model_command=model_command,
             config_options=_option_values(options),

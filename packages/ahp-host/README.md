@@ -865,6 +865,13 @@ session. The highest matching grant wins.
 | `session/activeClientSet`, `session/activeClientRemoved` | no | own client only, no customizations | yes |
 | automations | no | no | yes |
 
+### A request's `_meta` for the provider
+
+`AgentSessionContext.meta` carries the `createSession` request's `_meta` to `create_session`, and the
+latest `subscribe` `_meta` of a client that may drive the session to `resume_session`. It is
+untrusted client input that the host only carries; a `view` grantee's is never kept. See the
+provider guide.
+
 ### Relaying an agent's extension requests to a client
 
 A provider can forward a request its agent made (an ACP agent's `_vendor/method`) to one of the

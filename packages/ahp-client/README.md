@@ -73,6 +73,13 @@ session is started for. It is an ahp-py extension ahead of the spec, sent in
 session's `origin`, and a stock host ignores it. Anything that is not a
 delegation origin is a `ValueError`, before any request.
 
+### Passing `_meta` with a session
+
+`create_session(meta={...})` and `open_session(uri, meta={...})` send the mapping as the request's
+`_meta` (`createSession`, `subscribe`); `chat.prompt(text, meta={...})` already does for a message. A
+host decides what to do with it: `ahp-host-acp` hands it to the agent only when its embedder set
+`forward_meta`. It is not a channel for secrets, and the host may drop any of it.
+
 ### Structured results
 
 A turn can ask for a result that conforms to a JSON Schema. This is an ahp-py

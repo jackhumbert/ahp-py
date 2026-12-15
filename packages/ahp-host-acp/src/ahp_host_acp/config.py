@@ -21,6 +21,8 @@
     # steer_method = "_vendor/steer"
     # Relay the agent's requests under these prefixes to a connected client (see the README).
     # client_ext_prefixes = ["_vendor/"]
+    # Pass a client's _meta to the agent (a security decision; see the README).
+    # forward_meta = true
 
     [policy]                      # advisory tool policy; host_tools serves fs/* and terminal/*
     # host_tools = true
@@ -95,6 +97,7 @@ _KEYS = frozenset(
         "turn_timeout",
         "steer_method",
         "client_ext_prefixes",
+        "forward_meta",
         "env",
         "models",
         "model_command",
@@ -140,6 +143,7 @@ class Settings:
     turn_timeout: float | None = None
     steer_method: str | None = None
     client_ext_prefixes: tuple[str, ...] = ()
+    forward_meta: bool = False
     verbose: bool = False
 
 
@@ -229,6 +233,13 @@ def _refresh_options(data: Mapping[str, Any]) -> bool:
     value = data.get("refresh_options", False)
     if not isinstance(value, bool):
         raise ConfigError("refresh_options must be true or false")
+    return value
+
+
+def _forward_meta(data: Mapping[str, Any]) -> bool:
+    value = data.get("forward_meta", False)
+    if not isinstance(value, bool):
+        raise ConfigError("forward_meta must be true or false")
     return value
 
 
@@ -485,6 +496,7 @@ def load(args: argparse.Namespace) -> Settings:
         turn_timeout=_turn_timeout(data),
         steer_method=_steer_method(data),
         client_ext_prefixes=_client_ext_prefixes(data),
+        forward_meta=_forward_meta(data),
         env=_strings(data, "env"),
         config_options=_option_values(data),
         mcp_servers=_mcp_servers(data),
