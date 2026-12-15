@@ -10,6 +10,12 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — search channel (`createSearch`)
+
+- The host serves `createSearch` and the `ahp-search:` channel (`core/search.py`) instead of declining it, and advertises `InitializeResult.search` with the target kinds it can serve: `fileNames` and `fileText` when it serves a directory, `sessions` and `chatMessages` always. Files are walked through the host's `ResourceProvider` and `Policy.may_access_resource` (so the jail and the policy apply), with globs, `.gitignore` rules, a binary/size skip and UTF-16 ranges and highlights; sessions follow `Policy.may_see_channel` like `listSessions`; chats only if the client may observe them. Query options `matchCase`, `wholeWord`, `isRegex`, `fuzzy`, `maxResults`; `search/queryChanged` restarts the search; the last unsubscribe frees it; a dropped connection keeps it for a grace period.
+- `SearchLimits` (`Host(search_limits=...)`): per-client concurrent searches, files scanned, seconds, results, file size, batch size, idle release and grace. Hitting a scan limit completes the search `limitReached` with `lifecycle._meta.truncated`; too many searches is `PermissionDenied`. `Sequencer.subscriber_count` is new.
+- `search/queryChanged` is accepted from the creating client only; any other `search/*` dispatch is still rejected.
+
 ### Added — model responses (`ext-model-responses`)
 
 - The host serves upstream's `x-createModelResponse` command and the private, unpersisted `x-model-response:` channel (`core/model_responses.py`): direct errors `InvalidParams`, `ProviderNotFound`, `PermissionDenied`, `AlreadyExists` and whatever the provider's optional `validate_model_response` raises (`AuthRequired`, ...); `MethodNotFound` when no provider implements the extension. `subscribe` and the command may be pipelined in either order, only the creating connection can subscribe, and `unsubscribe` or a disconnect cancels the provider task and frees the URI. A provider exception becomes a `failed` lifecycle with a generic `ErrorInfo`.

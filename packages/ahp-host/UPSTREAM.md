@@ -122,7 +122,7 @@ Past the tag, `main` (declaring `1.2.0`) changes these for the host:
 | `resourceRead` `position` / `length`, result `size` | Honoured on files and on content the host holds, with `size`; a range never splits a UTF-8 sequence. The read budget bounds the slice when the provider reads ranges (`RangedResourceProvider`, which the shipped jail is), and the whole file otherwise |
 | `InitializeResult.environment.pathStyle` | Not sent; it is optional |
 | Deferred turns (`fetchDeferredTurns`, `chat/turnsMaterialized`) | Never deferred, which the spec allows: every turn is sent in full. The command checks its range, then answers `{}` with nothing to materialize |
-| Search channel (`createSearch`, `search/*`) | Declined: `search` is never advertised, the command is answered `PermissionDenied`, and `search/queryChanged` is rejected |
+| Search channel (`createSearch`, `search/*`) | Served (`core/search.py`; see the README's Search section): `search` is advertised with the target kinds the host can serve. A search reaches only what its creator could reach otherwise: files through the `resourceRead` roots check and `Policy.may_access_resource`, sessions through `may_see_channel`, chats only if observable. Per-connection and per-search limits end a search `completed` with reason `limitReached` and `_meta.truncated` |
 | Model source registry | Declined: no agent advertises `modelSourceRegistration`, so `root/modelSourceRegisterRequested` and `root/modelSourceRemoved` are rejected, and a `modelSource` authenticate target is `InvalidParams` |
 | `AuthenticateParams.idToken` | Accepted and ignored: never stored, and redacted from wire logs |
 | `AuthenticateParams.accountId` | Accepted; the host keeps one token per resource either way |

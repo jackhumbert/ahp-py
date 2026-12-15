@@ -339,9 +339,10 @@ class CommandsMixin:
 
         1.2.0 (unreleased), experimental. The result is empty; subscribe to
         *channel* for the results. A client MUST NOT send this unless the
-        handshake carried ``InitializeResult.search``. As with
-        `create_tcp_connection` that is not checked here, because the host
-        refuses it anyway (ADR 0008).
+        handshake carried ``InitializeResult.search``, and MUST NOT name a
+        target kind it does not list. As with `create_tcp_connection` that is
+        not checked here: a host that does not serve it refuses it itself
+        (ADR 0008).
         """
         return await self._scoped("createSearch", channel, {"query": dict(query)})
 

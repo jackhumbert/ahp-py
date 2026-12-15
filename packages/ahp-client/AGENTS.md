@@ -107,7 +107,7 @@ code they justify.
 - **35** client→server requests, **7** client notifications of which this
   client sends **2** — the other five exist only on a windowed subscription
   (1.1.0, experimental), which it never offers. The sibling host dispatches
-  all 37, declining `createTcpConnection` and `createSearch`; `moveChat` (1.0.0) moves a chat
+  all 37, declining `createTcpConnection` (it serves `createSearch`); `moveChat` (1.0.0) moves a chat
   between sessions only when its provider implements `TransfersChats`
 - **10** server→client requests, **15** server→client notifications, **9**
   outside a window (`client.events.WINDOWED_METHODS` names the other six)

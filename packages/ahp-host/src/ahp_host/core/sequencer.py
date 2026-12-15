@@ -566,6 +566,10 @@ class Sequencer:
         except Exception:
             _log.exception("subscription observer failed on %s", channel)
 
+    def subscriber_count(self, channel: str) -> int:
+        """How many subscribers *channel* has right now."""
+        return len(self._subscribers.get(channel, ()))
+
     def subscriptions_of(self, subscriber: Subscriber) -> set[str]:
         return {uri for uri, subs in self._subscribers.items() if subscriber in subs}
 

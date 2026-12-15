@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `create_search` end to end
+
+- `tests/client/test_search.py` drives `create_search` against the sibling host, which now serves it: capability, command, subscription, `search/queryChanged` and the error codes. No client code changed.
+
 ### Added — model responses (`ext-model-responses`)
 
 - `Client.create_model_response(...)` mints an `x-model-response:` channel, pipelines `subscribe` and `x-createModelResponse`, and returns a `ModelResponse`: an async iterator of reduced states (latest wins) and an awaitable `result()` that raises `ModelResponseFailed` (carrying the `ErrorInfo`) for a failed response. A refused command raises the matching `RpcError` (`MethodNotFound` when the host has no such extension). Leaving early, `aclose()` or cancelling `result()` sends `unsubscribe`.

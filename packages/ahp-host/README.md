@@ -223,9 +223,9 @@ with no adapter installed.
 ### Implemented
 
 Protocol **1.2.0, 1.1.0, 1.0.0 and 0.9.0** on the wire — 1.2.0 is upstream's
-unreleased next version, whose reducers this host runs · **every channel but search** — root,
+unreleased next version, whose reducers this host runs · **every channel** — root,
 session, chat, annotations, terminal, changeset, resource-watch, automation,
-automation-run and canvas, each detailed below · **all eleven reducers**, gated on upstream's whole 372-fixture corpus
+automation-run, canvas and search, each detailed below · **all eleven reducers**, gated on upstream's whole 372-fixture corpus
 · host-global sequencing with per-channel replay budgets · a pluggable agent
 provider with an offline echo implementation · WebSocket transport behind a
 transport abstraction.
@@ -243,10 +243,9 @@ All 36 commands, and none of them a stub:
 `resourceDelete` · `resourceMove` · `resourceCopy` ·
 `listAutomationTriggerDefinitions` · `runAutomation` · `fetchAutomationRuns` ·
 `validateAutomation` ·
+`createSearch` (experimental; see **Search** below) ·
 `createTcpConnection` (experimental, and declined: answered `PermissionDenied`,
-since this host never advertises `tcpConnections`) ·
-`createSearch` (experimental, and declined the same way: `search` is never
-advertised)
+since this host never advertises `tcpConnections`)
 
 Plus one **extension command**, upstream's own repo-hosted `ext-model-responses`:
 `x-createModelResponse`, a one-off, stateless model call outside any chat. The client
@@ -670,6 +669,59 @@ wait follows the node's current setting without that.)
 graceful stop, so ending the task cuts running turns off. They resume on the
 next start, as after a crash, but are not resumed automatically. Use
 `ahp-node restart` for a graceful restart on Windows.
+
+
+### Search
+
+`createSearch` (1.2.0, experimental) starts one search on a client-chosen `ahp-search:` channel;
+the client subscribes (it may pipeline the `subscribe` right behind the command) and reads
+`SearchState` as the host streams results into it (`core/search.py`). `InitializeResult.search`
+lists the kinds this host can serve: `fileNames` and `fileText` only when the host serves a
+directory (`resources=`), `sessions` and `chatMessages` always.
+
+- **Access.** A search reaches only what the same client could reach by another command, and
+  runs as the connection that created it. Roots must lie inside the served folders
+  (`InvalidParams` otherwise, as for a missing root or a file) and pass `Policy.may_access_resource`
+  (`PermissionDenied`); every directory and file is walked through the host's `ResourceProvider`
+  (so its jail applies, and a symlink that leaves the root finds nothing) and checked against the
+  policy again. A symlinked directory is never entered. `sessions` are the ones `listSessions`
+  would show that client (`Policy.may_see_channel`), matched on title and activity.
+  `chatMessages` searches the visible text of requests and markdown response parts of the named
+  chats; a chat that does not exist and one the client may not observe get the same
+  `PermissionDenied`, so a search cannot probe for chats. Only the creating client (same
+  `clientId` and principal) can subscribe to, change or resume a search.
+- **Files.** `includes` and `excludes` are globs relative to the root (`**`, `*`, `?`, `[...]`,
+  `{a,b}`); `excludes` also prune a matching directory. `.gitignore` files inside the root are
+  honoured (comments, `!` negation, anchoring, `dir/`, `**`) and `.git/` is skipped, unless
+  `includeIgnored`. Not read: `.git/info/exclude`, `core.excludesFile` and ignore files above the
+  root. `fileText` skips binary files (a NUL in the first 8 KiB), files that are not UTF-8 and
+  files over `max_file_bytes`; a result is one matching line, with `range` (UTF-16 columns) and
+  `match.text` (the line, cut to about 240 characters around the match) with UTF-16 `highlights`.
+  `fileNames` is a subsequence match on the relative path (case-insensitive unless `matchCase`,
+  preferring a match inside the file's own name; `isRegex` searches the path instead;
+  `wholeWord` does not apply).
+- **Query options.** `matchCase`, `wholeWord`, `isRegex` (Python's `re`, not JavaScript's; an
+  invalid pattern is `InvalidParams` at `createSearch` and a failed lifecycle after
+  `search/queryChanged`), `fuzzy` (every whitespace-separated word of the text must appear on
+  the line, in any order, case-insensitively; `isRegex` and `wholeWord` are ignored), `maxResults`.
+  An empty `text` matches nothing. `score` is a 0-100 heuristic, comparable across kinds.
+- **Lifecycle.** Results are dispatched in batches (never an empty list unless `replace`),
+  the lifecycle ends `completed`/`exhausted`, `search/queryChanged` restarts the search and the
+  host's first action after it is `search/resultsChanged` with `replace: true` (an invalid new
+  query replaces the results with `[]` and fails), the last `unsubscribe` stops the search and
+  frees the URI, and a completed search keeps its state until then. A search whose connection
+  drops is kept for `grace` seconds so `reconnect` or `subscribe` can resume it; after that
+  `reconnect` lists it as `missing` and `subscribe` is `NotFound`. A created search nobody
+  subscribes to is released after `idle_release` seconds.
+- **Limits** (`Host(search_limits=SearchLimits(...))`; none is silent). `max_per_connection`
+  (8): one more concurrent search per client is `PermissionDenied` naming the limit.
+  `max_files_scanned` (100000) and `max_seconds` (30): the search ends `completed` with reason
+  `limitReached` (the lifecycle has no other "stopped early" value) and
+  `lifecycle._meta.truncated` set to `"files"` or `"time"`, and the host logs a warning.
+  `max_results` (1000) caps `maxResults`; reaching it is also `completed`/`limitReached`.
+  `max_file_bytes` (1 MiB), `batch_size` (50), `flush_interval` (0.1 s), `idle_release` (60 s)
+  and `grace` (30 s) are the rest. Text files are scanned on a worker thread and directories
+  between event-loop turns, but a pathological regular expression is still CPU the host spends.
 
 ### Not implemented
 

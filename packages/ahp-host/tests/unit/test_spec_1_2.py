@@ -1,4 +1,7 @@
-"""What the unreleased 1.2.0 features this host does not have answer instead."""
+"""What the unreleased 1.2.0 features this host does not have answer instead.
+
+`createSearch` is served now: see `tests/integration/test_search.py`.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ from typing import Any
 
 import pytest
 from ahp_protocol.channels import ROOT_URI
-from ahp_protocol.types import AHP_ERROR_CODES, IS_CLIENT_DISPATCHABLE
+from ahp_protocol.types import IS_CLIENT_DISPATCHABLE
 
 from ahp_host.core import Host, LoopbackSingleUserPolicy
 from ahp_host.provider import EchoProvider
@@ -64,24 +67,6 @@ async def test_an_unsupported_client_action_is_rejected(action: dict[str, Any]) 
         assert [echo["origin"]["clientSeq"] for echo in echoes] == [sent]
         assert "does not" in echoes[0]["rejectionReason"]
         assert state(host, ROOT_URI) == before
-    finally:
-        await shut(host, wire, serving)
-
-
-async def test_create_search_is_refused_by_name() -> None:
-    """Never advertised, and refused with a reason, not `MethodNotFound` (invariant 14)."""
-    host = Host(EchoProvider(), LoopbackSingleUserPolicy())
-    wire, serving = await connect(host)
-    try:
-        assert "search" not in wire.initialized
-        response = await wire.request(
-            "createSearch",
-            {
-                "channel": "ahp-search:/s1",
-                "query": {"text": "a", "targets": [{"kind": "sessions"}]},
-            },
-        )
-        assert response["error"]["code"] == AHP_ERROR_CODES["PermissionDenied"]
     finally:
         await shut(host, wire, serving)
 

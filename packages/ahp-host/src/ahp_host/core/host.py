@@ -148,6 +148,7 @@ from ahp_host.core.resources import (
     uri_from_path,
 )
 from ahp_host.core.restart import RestoredInputRequest, restored_requests, withdrawn_notice
+from ahp_host.core.search import ChatDoc, Searches, SearchLimits, SearchOwner, SessionDoc
 from ahp_host.core.seq import FileSequence
 from ahp_host.core.sequencer import Sequencer, Subscriber
 from ahp_host.core.store import InMemorySessionStore, SessionStore, StoredSession
@@ -1709,6 +1710,74 @@ class _ExternalTurn:
         return
 
 
+class _HostSearchSources:
+    """What `createSearch` reads from this host: the same data, behind the same gates."""
+
+    def __init__(self, host: Host) -> None:
+        self._host = host
+
+    def file_provider(self) -> ResourceProvider | None:
+        provider = self._host.resources
+        return None if isinstance(provider, NullResourceProvider) else provider
+
+    def inside_jail(self, uri: str) -> bool:
+        return self._host._inside_the_jail(uri)
+
+    def may_access(self, info: policy_mod.ConnectionInfo, operation: str, uri: str) -> bool:
+        return self._host.policy.may_access_resource(info, operation, uri)
+
+    def sessions(self, info: policy_mod.ConnectionInfo) -> list[SessionDoc]:
+        """The sessions `listSessions` would show this peer, most recently modified first."""
+        host = self._host
+        found: list[tuple[str, SessionDoc]] = []
+        for session in host._sessions.values():
+            if not host.policy.may_see_channel(info, session.uri):
+                continue
+            summary = host._full_summary(session)
+            title = summary.get("title")
+            activity = summary.get("activity")
+            found.append(
+                (
+                    str(summary["modifiedAt"]),
+                    SessionDoc(
+                        session.uri,
+                        title if isinstance(title, str) else session.title,
+                        activity if isinstance(activity, str) else None,
+                    ),
+                )
+            )
+        found.sort(key=lambda entry: (entry[0], entry[1].uri), reverse=True)
+        return [doc for _, doc in found]
+
+    def chat(self, info: policy_mod.ConnectionInfo, uri: str) -> ChatDoc | None:
+        """A chat's visible text, if it exists and this peer could subscribe to it."""
+        host = self._host
+        if host.sequencer.reducer_of(uri) != "chat" or not host.policy.may_see_channel(info, uri):
+            return None
+        state = host.sequencer.state_of(uri)
+        if not isinstance(state, Mapping):
+            return None
+        turns = [t for t in state.get("turns") or () if isinstance(t, Mapping)]
+        active = state.get("activeTurn")
+        if isinstance(active, Mapping):
+            turns.append(active)
+        messages: list[tuple[str, str]] = []
+        for turn in turns:
+            turn_id = str(turn.get("id"))
+            message = turn.get("message")
+            if isinstance(message, Mapping) and isinstance(message.get("text"), str):
+                messages.append((turn_id, message["text"]))
+            for part in turn.get("responseParts") or ():
+                if (
+                    isinstance(part, Mapping)
+                    and part.get("kind") == "markdown"
+                    and isinstance(part.get("content"), str)
+                ):
+                    messages.append((turn_id, part["content"]))
+        title = state.get("title")
+        return ChatDoc(uri, title if isinstance(title, str) else "", tuple(messages))
+
+
 @dataclass(frozen=True)
 class HostInfo:
     """`InitializeResult.serverInfo`. Informational only; never feature-detect on it."""
@@ -2218,6 +2287,7 @@ class Host:
         max_content_bytes: int | None = DEFAULT_MAX_STORE_BYTES,
         run_credentials: RunCredentials | None = None,
         multiple_chat_providers: bool = False,
+        search_limits: SearchLimits | None = None,
     ) -> None:
         if policy is None:  # pragma: no cover - defensive; typing already forbids it
             raise ValueError("a Policy is required; there is no default")
@@ -2266,6 +2336,14 @@ class Host:
         #: `x-createModelResponse` (`ext-model-responses`): one private,
         #: unpersisted channel per call. See `core/model_responses.py`.
         self._model_responses = ModelResponses(self.sequencer)
+        #: `createSearch`: one public `ahp-search:` channel per search, run as
+        #: the connection that created it. See `core/search.py`.
+        self._searches = Searches(
+            self.sequencer,
+            _HostSearchSources(self),
+            limits=search_limits,
+            on_release=self._channel_dropped,
+        )
         #: Requests the HOST initiates. `resource*` is symmetrical -- "MAY be
         #: sent in either direction" -- and a client publishes plugin URIs that
         #: only the client can read.
@@ -3264,6 +3342,9 @@ class Host:
                 task.cancel()
             await self.sequencer.unsubscribe_all(connection)
             await self._model_responses.release_connection(connection)
+            # Kept for a grace period, not released: "the host MAY keep a search
+            # ... so that a client can resume it with `reconnect` or `subscribe`".
+            self._searches.connection_lost(self._search_owner(connection))
             await self._release_watches(connection)
             self._connections.discard(connection)
             if connection.overflowed:
@@ -3327,12 +3408,7 @@ class Host:
         if method == "fetchDeferredTurns":
             return self._fetch_deferred_turns(connection, params)
         if method == "createSearch":
-            # Experimental (1.2.0, unreleased): "A client MUST NOT send
-            # `createSearch` unless" the host advertises
-            # `InitializeResult.search`, which this one never does.
-            raise errors.AhpError(
-                AHP_ERROR_CODES["PermissionDenied"], "This host does not serve searches"
-            )
+            return await self._create_search(connection, params)
         if method == "createTerminal":
             return await self._create_terminal(connection, params)
         if method == "disposeTerminal":
@@ -3408,6 +3484,9 @@ class Host:
                     await asyncio.sleep(0)
                 await self._model_responses.release(channel, connection)
                 await self.sequencer.unsubscribe(connection, channel)
+                # "When the last subscriber unsubscribes, the host stops the
+                # search and releases the channel."
+                await self._searches.unsubscribed(self._search_owner(connection), channel)
         elif method == "dispatchAction":
             await self._dispatch_action(connection, params)
         # Unknown notifications are ignored, per the additive-change guarantee.
@@ -3484,6 +3563,10 @@ class Host:
         result["_meta"] = {REDACTION_CAPABILITY: {}}
         if self._sharing is not None:
             result["_meta"][SESSION_SHARING_CAPABILITY] = True
+        # "A host that supports search includes `search` in the `initialize`
+        # result", listing only the kinds it can serve: file targets need a
+        # served directory.
+        result["search"] = {"targets": self._searches.targets()}
         if self.telemetry:
             result["telemetry"] = dict(self.telemetry)
         if self.default_directory is not None:
@@ -3534,6 +3617,41 @@ class Host:
             # the catalogue (`ahp_protocol.ext.client_meta`).
             result["_meta"][AUTONOMOUS_AUTOMATIONS_META_KEY] = True
         return result
+
+    def _search_owner(self, connection: Connection) -> SearchOwner:
+        """Who owns the searches *connection* creates: its client and its principal."""
+        return SearchOwner(connection.client_id, self._principal_of(connection), connection.info)
+
+    async def _create_search(
+        self, connection: Connection, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """`createSearch`: validate the query, reserve the channel, return `{}`.
+
+        Everything up to the reservation is synchronous (no `await`), so two
+        pipelined requests on a connection are admitted in the order they
+        arrived. The search itself starts when its owner subscribes.
+        """
+        channel = params.get("channel")
+        query = params.get("query")
+        if not isinstance(channel, str) or not channel:
+            raise errors.invalid_params("channel must be a non-empty string")
+        if not isinstance(query, Mapping):
+            raise errors.invalid_params("query must be an object")
+        channel = canonical_channel(channel)
+        search = self._searches.reserve(self._search_owner(connection), channel)
+        # Registered with the policy BEFORE `open` awaits: a subscribe pipelined
+        # behind this command is admitted by `may_see_channel` while `open` is
+        # still running, and a policy that tracks owners must already know the
+        # URI (`TracksChannels.channel_created` precedes the first subscribe).
+        # A later release drops it through `on_release`; a refusal does not
+        # release, so it is dropped here.
+        self._channel_created(connection, channel)
+        try:
+            await self._searches.open(search, query)
+        except BaseException:
+            self._channel_dropped(channel)
+            raise
+        return {}
 
     def _runs_model_responses(self) -> bool:
         return any(isinstance(each, RunsModelResponses) for each in self.providers.values())
@@ -3631,6 +3749,14 @@ class Host:
             # Private to its creator: ownership, not `may_see_channel`, decides.
             # An unreserved URI waits briefly for the command that names it.
             own = await self._model_responses.subscribe(connection, channel)
+            return {"snapshot": {**own, "resource": requested}}
+        if self._searches.knows(channel):
+            # Private to its creator, and gone once released ("`subscribe` fails").
+            if not self.policy.may_see_channel(connection.info, channel):
+                raise errors.AhpError(-32009, f"Not permitted to observe {requested}")
+            own = await self._searches.subscribe(
+                connection, self._search_owner(connection), channel
+            )
             return {"snapshot": {**own, "resource": requested}}
         if not self._may_observe(connection, channel):
             raise errors.AhpError(-32009, f"Not permitted to observe {requested}")
@@ -6878,6 +7004,10 @@ class Host:
         """
         if not self.policy.may_see_channel(connection.info, channel):
             return False
+        if self._searches.knows(channel):
+            # A search belongs to the client that created it, whoever else the
+            # policy would let see the URI.
+            return self._searches.may_observe(self._search_owner(connection), channel)
         if self.sequencer.reducer_of(channel) == "automationRun":
             record = self._record_of_run(channel)
             if record is not None:
@@ -9210,6 +9340,13 @@ class Host:
             self._spawn(self._capture_then_apply(connection, channel, action, origin, needed))
             return
 
+        if action.get("type") == "search/queryChanged":
+            # The search's generation moves before the action is applied, then
+            # the search restarts (`Searches.change_query`).
+            await self._searches.change_query(
+                channel, lambda: self._publish_dispatched(connection, channel, action, origin)
+            )
+            return
         if action.get("type") == "chat/turnCancelled":
             # The reducer ends the turn the moment it applies this, and a reasoning
             # run still open would be left without its duration.
@@ -9372,7 +9509,9 @@ class Host:
         if action_type in _MODEL_SOURCE_ACTIONS:
             return "this host does not support model source registration"
         if action_type.startswith("search/"):
-            return "this host does not serve searches"
+            return self._searches.dispatch_rejection(
+                self._search_owner(connection), channel, action
+            )
 
         # Shape before meaning: a tool-call action missing a REQUIRED field is
         # sequenced and fanned out, then applied by no reducer -- while the host
@@ -12132,6 +12271,7 @@ class Host:
 
     async def aclose(self) -> None:
         await self._model_responses.aclose()
+        await self._searches.aclose()
         for session in self._sessions.values():
             if session.interrupted:
                 # Only what is STILL running: a turn that finished between the

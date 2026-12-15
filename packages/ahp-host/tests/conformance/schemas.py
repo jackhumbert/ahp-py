@@ -138,6 +138,7 @@ def assert_valid_state(channel_kind: str, state: Any) -> None:
         "annotations": "AnnotationsState",
         "automation": "AutomationState",
         "automationRun": "AutomationRunState",
+        "search": "SearchState",
     }[channel_kind]
     problems = validate_against("state", definition, state)
     assert not problems, f"{channel_kind} state does not match {definition}:\n  " + "\n  ".join(
