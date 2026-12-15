@@ -64,6 +64,34 @@ returning a bool. It is resolved once per connection, right after authentication
 so an embedder can choose per person: a connection narrowed to a single node has
 no need to fold the node into the folder name, and can get plain root names.
 
+## Search
+
+`createSearch` (protocol 1.2.0, experimental) is served by the gateway itself. The surface names an
+`ahp-search:` channel, subscribes, and reads one merged `SearchState`; behind it the gateway runs a
+search of its own on each node that has work, over the link it already holds. A lone node could not
+serve it directly: its search would cover sessions and chats the gateway's run-access check was never
+asked about, and its file roots are in its own path space.
+
+- **Capability.** `InitializeResult.search.targets` lists every kind at least one connected node
+  advertises, and is omitted when none does. A kind goes only to a node that advertises it.
+- **Splitting.** A `fileNames` / `fileText` root names its node as any `ahp-file` URI does (`file:///<node>/...`
+  as VS Code browses it, and flat places, are read too); a root naming no connected node, or the
+  list of nodes, is InvalidParams. `sessions` goes to every node, and a result for a session the
+  connection may not see is dropped. A `chatMessages` chat goes to its owner node, after the read access
+  check; a forbidden chat and an unknown one are the same PermissionDenied.
+- **Merging.** The lifecycle is `running` until every node has stopped, then `completed`; `failed` only
+  if every node failed. When some did, it completes with `_meta["ahp-gateway/failedNodes"]` naming
+  them; a node's `limitReached` and `_meta.truncated` are carried over. `maxResults` is passed to each
+  node and also holds on the merged total (reaching it is `completed` / `limitReached`). A node that
+  disconnects mid-search counts as failed. Scores pass through unchanged, on the assumption that nodes
+  score alike.
+- **Lifecycle.** `search/queryChanged` restarts the search: nodes still named get the new query, others
+  are closed or opened. The last `unsubscribe`, or the connection closing, releases the search on every
+  node; a search is not kept across a `reconnect` (that is a new connection), and one nobody subscribes to
+  is released after 60 seconds.
+- **Limit.** `Gateway(max_searches=8)` bounds concurrent searches per connection; one more is
+  PermissionDenied naming the limit.
+
 ## Passthrough
 
 When an embedder narrows a connection to one file-serving node, translating that

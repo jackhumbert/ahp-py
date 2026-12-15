@@ -230,10 +230,18 @@ def protecting(resource: str) -> dict[str, Any]:
     return {"agents": [{"provider": "copilot", "protectedResources": [{"resource": resource}]}]}
 
 
-async def test_a_search_never_reaches_even_a_lone_node() -> None:
-    """Its query names sessions and chats no access check has seen."""
+class SearchingLink(AnsweringLink):
+    """A node that offers every kind of search."""
+
+    @property
+    def handshake(self) -> Mapping[str, Any]:
+        return {"search": {"targets": ["fileNames", "fileText", "sessions", "chatMessages"]}}
+
+
+async def test_a_search_of_a_chat_nobody_may_search_never_reaches_even_a_lone_node() -> None:
+    """The gateway judges every chat first (it used to refuse every search for this)."""
     conn = connection()
-    only = AnsweringLink("mac")
+    only = SearchingLink("mac")
     attach(conn, only, set())
     params = {
         "channel": "ahp-search:/s1",

@@ -6,6 +6,15 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — the gateway serves the search channel (`createSearch`, protocol 1.2.0)
+
+- `createSearch` is no longer refused. The gateway keeps the `ahp-search:` channel itself (client-chosen, `AlreadyExists` on reuse, private to the creating connection) and splits the query over the nodes: each file root goes to the node it names (flat places aware), `sessions` to every node that offers it, `chatMessages` to each chat's owner. A kind a node does not advertise is never sent to it. Every chat must pass the read access check first (`PermissionDenied`, the same answer for an unknown chat), and a session result the connection may not see is dropped.
+- Results come back in the surface's spelling and merge into one list. The lifecycle completes when every node has finished; it fails only if every node failed; with some failed it completes with `_meta["ahp-gateway/failedNodes"]`, and a node's `limitReached` and `_meta.truncated` are carried. `maxResults` goes to each node and holds on the merged total. A node that disconnects mid-search counts as failed.
+- `search/queryChanged` restarts the search: a node still named keeps its search and is sent the new query, one that drops out is unsubscribed and one that comes in is opened. The last `unsubscribe` (or the surface closing) releases the search on every node.
+- `InitializeResult.search.targets` is the union of the kinds the connected nodes advertise, omitted when none does.
+- `Gateway(max_searches=8)`: concurrent searches per connection; one more is `PermissionDenied` naming the limit.
+- A search lives and dies with its surface connection (a `reconnect` is a new connection with fresh node links), so there is no grace period to resume in; a search nobody subscribes to is released after 60 seconds, as ahp-host does.
+
 ### Added — `x-createModelResponse` (`ext-model-responses`) is routed
 
 - The command and its private `x-model-response:` channel pass through like any other command and channel. The client-chosen `channel` is claimed for the node that takes the command, so the pipelined `subscribe` routes there on a fleet. Every surface dials its own link to a node, so the node's "only the creating connection" rule keeps the channel private to the creating surface; a test proves a second surface can neither subscribe to it nor take its URI.
@@ -39,8 +48,9 @@ Every release states the protocol versions it speaks.
 
 ### Changed — search and model sources are refused (upstream `main` @ `5c4fd945`)
 
-- `createSearch` is refused with `-32009` before routing: a lone node would otherwise have
-  searched sessions and chats the gateway's access check was never asked about.
+- `createSearch` was refused with `-32009` before routing (it is served now; see above): a lone
+  node would otherwise have searched sessions and chats the gateway's access check was never
+  asked about.
 - `modelSourceRegistration` is dropped from every merged agent, and a model source action on
   the root channel is echoed with a `rejectionReason` rather than dropped.
 - `fetchDeferredTurns` counts as a read for the run access check, like `fetchTurns`.

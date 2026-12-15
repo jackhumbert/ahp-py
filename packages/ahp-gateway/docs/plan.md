@@ -302,6 +302,20 @@ comes back.
 node's own cursor and offset, so it is stateless and exact across page
 boundaries, including when a node returns short pages.
 
+**Search is the gateway's own channel.** `createSearch` is split over the nodes
+instead of routed to one (a lone node's search would cover sessions and chats
+`_check_run_access` was never asked about, and its roots are in its own path
+space). `core/search.py` keeps the surface's `ahp-search:` channel (served with the
+search reducer and the gateway's `serverSeq`, private to the connection), opens a
+sub-search per node with work on a gateway-minted channel over the existing link,
+rewrites result URIs to the surface's spelling, drops sessions and chats the
+connection may not see, and merges the lifecycle: `completed` when every node has
+finished, `failed` only if all failed, `_meta` naming the failed nodes, `maxResults`
+enforced on the merged total. `search.targets` is the union of what the nodes
+advertise. A search lives as long as its surface connection (no grace to resume
+in: `reconnect` is a new connection with new node links); `Gateway(max_searches=)`
+bounds them per connection. Scores pass through, assuming nodes score alike.
+
 **Reconnect: always the snapshot arm.** The gateway keeps no replay log and
 needs none. A `reconnect` is authenticated and admitted exactly like an
 `initialize`, links are opened to every admitted node, and every channel in

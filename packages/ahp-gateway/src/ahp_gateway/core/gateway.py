@@ -17,6 +17,8 @@ the surface's own `clientId`. From then on it relays:
   its folder names; everything after follows the automation's owner.
 * **Host-initiated requests** (a node reading a client-side resource, an
   elicitation) go back to the surface and their answer back to the node.
+* **Search** is the gateway's own channel too: a `createSearch` is split over the
+  nodes and their results merged (`ahp_gateway.core.search`).
 * **Telemetry** is the gateway's own channel per OTel signal, fanned in from
   every node that emits it (`ahp_gateway.core.telemetry`).
 
@@ -80,6 +82,7 @@ from ahp_gateway.core.paging import (
     merge_pages,
 )
 from ahp_gateway.core.root import merge_root, node_details, root_actions
+from ahp_gateway.core.search import SearchEnv, Searches, advertised_targets
 from ahp_gateway.core.sequence import GatewayClock, LinkSequence
 from ahp_gateway.core.telemetry import SCHEME as TELEMETRY_SCHEME
 from ahp_gateway.core.telemetry import Wanted, advertised, expand, node_signals
@@ -198,6 +201,7 @@ class Gateway:
         client_files: Literal["passthrough", "refuse"] = "passthrough",
         flat_places: bool | Callable[[Principal], bool] = False,
         passthrough_node: str | Callable[[Principal], str | None] | None = None,
+        max_searches: int = 8,
     ) -> None:
         if client_files not in ("passthrough", "refuse"):
             raise ValueError(
@@ -205,6 +209,8 @@ class Gateway:
             )
         if not 0.0 <= redial_jitter < 1.0:
             raise ValueError(f"redial_jitter must be in [0, 1), got {redial_jitter}")
+        if max_searches < 1:
+            raise ValueError(f"max_searches must be at least 1, got {max_searches}")
         self.directory = directory
         self.connector = connector
         self.authenticate = authenticate
@@ -238,6 +244,11 @@ class Gateway:
         #: `file:` URIs cross the gateway verbatim (a node id, or a callable
         #: from the principal to one or None). See `core.uris`.
         self.passthrough_node = passthrough_node
+        #: Concurrent searches (`createSearch`) one surface connection may hold. One
+        #: more is refused with PermissionDenied naming the limit, never dropped
+        #: silently; each search also opens one on every node it touches, whose own
+        #: per-client limit applies there.
+        self.max_searches = max_searches
 
     async def start(self) -> None:
         """Take up what outlives a connection: the orchestrators, if any."""
@@ -342,6 +353,27 @@ class _SurfaceConnection:
         self.outbound: dict[int, asyncio.Future[Any]] = {}
         self.next_outbound_id = 1
         self.tasks: set[asyncio.Task[None]] = set()
+        #: The searches this connection created (`ahp_gateway.core.search`).
+        self.searches = Searches(
+            SearchEnv(
+                clock=lambda: self.clock,
+                flat_places=lambda: self.flat_places,
+                passthrough_node=lambda: self.passthrough_node,
+                nodes=lambda: self.nodes,
+                owners=lambda: self.owners,
+                subscribed=lambda channel: channel in self.subscriptions,
+                send=self._send,
+                client_id=lambda: self.client_id,
+                alias=self._alias_for_search,
+                qualify=lambda value, node_id: self._qualify(
+                    value, node_id, self._path_root(node_id)
+                ),
+                unqualify=self._unqualify,
+                check_access=lambda channel: self._check_run_access(channel, write=False),
+                learn=self._learn,
+            ),
+            limit=gateway.max_searches,
+        )
 
     # ─── the connection loop ─────────────────────────────────────────────
 
@@ -368,6 +400,7 @@ class _SurfaceConnection:
             # Detached first, so the pumps this cancels do not report their
             # own ends as nodes dropping out of a fleet that is shutting down.
             self.closing = True
+            self.searches.close()
             nodes, self.nodes = list(self.nodes.values()), {}
             for task in list(self.tasks):
                 task.cancel()
@@ -459,10 +492,11 @@ class _SurfaceConnection:
         if not self.initialized:
             raise invalid_params("initialize must be the first request")
         if method == "createSearch":
-            # 1.2.0 (unreleased): never advertised here. Routed like any other
-            # command it would reach a lone node, whose search covers sessions
-            # and chats `_check_run_access` was never asked about.
-            raise AhpError(_REFUSED, "this gateway does not serve searches")
+            # 1.2.0 (unreleased): the gateway's own channel, split over the nodes.
+            # Never routed to one: a lone node's search would cover sessions and
+            # chats `_check_run_access` was never asked about. Before `_from_client`:
+            # the search reads the surface's own spelling of its roots itself.
+            return await self.searches.create(params.get("channel"), params.get("query"))
         params = self._from_client(method, params)
         orchestrator = self.gateway.orchestrator
         if (
@@ -971,6 +1005,11 @@ class _SurfaceConnection:
         telemetry = advertised([node.telemetry for node in self.nodes.values()])
         if telemetry is not None:
             agreed["telemetry"] = telemetry
+        # Per kind, any node that offers it (`core.search`): a search is split, and
+        # a kind only goes to a node that offers it.
+        search = advertised_targets(handshakes)
+        if search is not None:
+            agreed["search"] = {"targets": search}
         if len(self.nodes) == 1:
             # One node: its root, directly.
             ((node_id, node),) = self.nodes.items()
@@ -984,6 +1023,31 @@ class _SurfaceConnection:
             pdir = pnode.link.handshake.get("defaultDirectory") if pnode else None
             agreed["defaultDirectory"] = pdir if isinstance(pdir, str) else VIRTUAL_ROOT
         return agreed
+
+    def _alias_for_search(self, value: Any) -> Any:
+        """A search's roots, with a client's `file:///<node>/...` read as `ahp-file`."""
+        if self.passthrough_node is not None or not isinstance(value, Mapping):
+            return value
+        targets = value.get("targets")
+        if not isinstance(targets, list):
+            return value
+        # Only the URIs a target names: the query's text, globs and the rest are the
+        # client's own strings, even when one looks like a `file:///<node>/` path.
+        nodes = set(self.records)
+        aliased = [
+            {
+                **target,
+                **{
+                    key: from_client_alias(target[key], nodes, flat=self.flat_places)
+                    for key in ("roots", "chats")
+                    if key in target
+                },
+            }
+            if isinstance(target, Mapping)
+            else target
+            for target in targets
+        ]
+        return {**value, "targets": aliased}
 
     def _subscribe_root(self) -> dict[str, Any]:
         self.subscriptions.add(ROOT_URI)
@@ -1065,6 +1129,12 @@ class _SurfaceConnection:
         channel = canonical_channel(channel)
         if channel == ROOT_URI:
             return {"snapshot": {**self._subscribe_root(), "resource": requested}}
+        if self.searches.knows(channel):
+            # No await between the snapshot and the subscription, so no search
+            # action is stamped between them.
+            found = await self.searches.subscribe(channel)
+            self.subscriptions.add(channel)
+            return {"snapshot": found}
         if channel == AUTOMATIONS_URI:
             catalogue = self._subscribe_automations()
             # No node hosts automations: the answer a host gives for a channel
@@ -1554,6 +1624,9 @@ class _SurfaceConnection:
                 return
             channel = canonical_channel(channel)
             self.subscriptions.discard(channel)
+            if self.searches.knows(channel):
+                self.searches.unsubscribed(channel)
+                return
             if channel.startswith(TELEMETRY_SCHEME):
                 self._unsubscribe_telemetry(channel)
                 return
@@ -1562,6 +1635,13 @@ class _SurfaceConnection:
                     node.subscribed.discard(channel)
                     node.link.notify("unsubscribe", {"channel": channel})
         elif method == "dispatchAction":
+            own = params.get("channel")
+            if isinstance(own, str) and self.searches.knows(own):
+                # A search's query, read as the surface spelled it.
+                reason = self.searches.dispatch(params)
+                if reason is not None:
+                    self._reject(params, reason)
+                return
             # A message's attachments and a chat's working directory arrive here.
             if self.passthrough_node is None:
                 aliased = from_client_alias(params, set(self.records), flat=self.flat_places)
@@ -1674,6 +1754,12 @@ class _SurfaceConnection:
             # translation of a later `fromSeq` depends on every action this
             # link has carried, not only the ones the surface saw.
             stamp = node.sequence.stamp(node_seq if isinstance(node_seq, int) else None)
+            sub_channel = params.get("channel")
+            if isinstance(sub_channel, str) and self.searches.handles(sub_channel):
+                # A node's share of a search: merged and re-dispatched under the
+                # surface's own channel, never forwarded.
+                self.searches.on_action(sub_channel, params)
+                return
             envelope = self._qualify(params, node_id, node.path_root)
             channel = envelope.get("channel")
             if channel == ROOT_URI:
@@ -1840,6 +1926,7 @@ class _SurfaceConnection:
     def _drop_node(self, node_id: str) -> None:
         _log.warning("node %s link closed", node_id)
         node = self.nodes.pop(node_id, None)
+        self.searches.node_dropped(node_id)
         if node is not None and node.automations is not None:
             self._retract_automations(node.automations)
         # Ownership is kept on purpose: a request for one of this node's
