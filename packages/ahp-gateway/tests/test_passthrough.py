@@ -192,3 +192,41 @@ def test_any_local_file_spelling_names_the_passthrough_node(folder: str) -> None
     assert named == "node-a"
     other = _SurfaceConnection._passthrough_named(surface, {"cwd": "ahp-file:///node-b/x"})  # type: ignore[arg-type]
     assert other is None
+
+
+def _dispatch(conn: Any, channel: str) -> None:
+    conn.subscriptions.add(channel)
+    conn._handle_notification(
+        {
+            "jsonrpc": "2.0",
+            "method": "dispatchAction",
+            "params": {
+                "channel": channel,
+                "clientSeq": 1,
+                "action": {"type": "session/titleChanged", "title": "x"},
+            },
+        }
+    )
+
+
+def test_a_dispatch_to_a_channel_whose_node_is_gone_is_echoed_as_rejected() -> None:
+    a, b = RecordingLink("node-a"), RecordingLink("node-b")
+    conn = connection(a, b)
+    conn.owners.claim("node-b", {"other:/s"})
+    del conn.nodes["node-b"]
+    _dispatch(conn, "other:/s")
+    [echo] = drain(conn)
+    assert echo["params"]["channel"] == "other:/s"
+    assert "node-b" in echo["params"]["rejectionReason"]
+    assert "not connected" in echo["params"]["rejectionReason"]
+    assert a.notified == []
+    assert b.notified == []
+
+
+def test_a_dispatch_to_an_unknown_channel_is_ignored_without_an_echo() -> None:
+    a, b = RecordingLink("node-a"), RecordingLink("node-b")
+    conn = connection(a, b)
+    _dispatch(conn, "nowhere:/s")
+    assert drain(conn) == []
+    assert a.notified == []
+    assert b.notified == []

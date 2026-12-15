@@ -1670,12 +1670,20 @@ class _SurfaceConnection:
                 if node_id is None:
                     return
             else:
-                node_id = self._route(params)
+                try:
+                    node_id = self._route(params)
+                except AhpError as exc:
+                    # The channel's node is known and gone: dropped silently,
+                    # the surface's optimistic prediction would stay applied.
+                    self._reject(params, exc.message)
+                    return
             if node_id is None:
+                # The spec ignores an action on a channel that does not exist.
                 _log.debug("dispatchAction for an unroutable channel: %r", channel)
                 return
             target = self.nodes.get(node_id)
             if target is None:
+                self._reject(params, f"node {node_id!r} is not connected")
                 return
             try:
                 outgoing = self._unqualify(params, node_id)

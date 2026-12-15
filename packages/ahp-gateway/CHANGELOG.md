@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Fixed — a `dispatchAction` for a node that is down is rejected
+
+- A surface's `dispatchAction` on a channel whose node is known but not connected was dropped silently, leaving the surface's optimistic prediction applied. It is now echoed back with a `rejectionReason` naming the node. An action on a channel no node owns is still ignored without an echo, as the spec requires.
+
 ### Added — the gateway serves the search channel (`createSearch`, protocol 1.2.0)
 
 - `createSearch` is no longer refused. The gateway keeps the `ahp-search:` channel itself (client-chosen, `AlreadyExists` on reuse, private to the creating connection) and splits the query over the nodes: each file root goes to the node it names (flat places aware), `sessions` to every node that offers it, `chatMessages` to each chat's owner. A kind a node does not advertise is never sent to it. Every chat must pass the read access check first (`PermissionDenied`, the same answer for an unknown chat), and a session result the connection may not see is dropped.

@@ -214,7 +214,7 @@ A session lives on one node, so a `dispatchAction` naming another node's
 folder (a `session/workingDirectorySet` of `ahp-file:///<other>/...` on a
 session owned elsewhere) is refused, not relayed: the gateway echoes the action
 back to that surface with a `rejectionReason`, stamped from its own
-`serverSeq`, so the surface reverts its optimistic prediction. Moving a session
+`serverSeq`, so the surface reverts its optimistic prediction. The same echo answers a `dispatchAction` whose channel's node is known but not connected (`node <id> ... is not connected`); one on a channel no node owns is ignored without an echo, as the spec requires for a channel that does not exist. Moving a session
 between nodes is a separate feature, not built; for the same reason a
 `moveChat` into a session on another node is refused (`-32602`) before any node
 sees it, while one between two sessions on the chat's own node is relayed. A
