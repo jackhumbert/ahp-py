@@ -148,7 +148,7 @@ async def test_request_meta_is_on_the_call_and_decision_meta_reaches_the_provide
         assert owner.actions(chat, "chat/toolCallReady")[0]["_meta"] == {"own": 1, **_ASKED}
 
         # The client also tries to overwrite the agent's key and to plant a library key.
-        await owner.dispatch(chat, _confirm(_meta={**_DECISION, "check": "forged"}))
+        await owner.dispatch(chat, _confirm(_meta={**_DECISION, "check": "spoofed"}))
         assert await owner.until(lambda: finished(host, chat, "t1")), state(host, chat)
         expected = {"own": 1, **_ASKED, "choice": "once", "note": {"k": 1}}
         assert _call(host, chat)["_meta"] == expected
@@ -160,13 +160,13 @@ async def test_request_meta_is_on_the_call_and_decision_meta_reaches_the_provide
             late_serving.cancel()
         assert "n-1" in json.dumps(snapshot), "the snapshot should hold the call"
         assert "ahp-py/origin" not in json.dumps(snapshot)
-        assert "forged" not in json.dumps(snapshot)
+        assert "spoofed" not in json.dumps(snapshot)
     finally:
         await owner.close()
         serving.cancel()
         await host.aclose()
     assert provider.confirmation is not None
-    assert provider.confirmation.meta == {"choice": "once", "note": {"k": 1}, "check": "forged"}
+    assert provider.confirmation.meta == {"choice": "once", "note": {"k": 1}, "check": "spoofed"}
 
 
 async def test_no_meta_is_none_on_both_sides() -> None:
@@ -210,7 +210,7 @@ async def test_a_client_that_may_not_confirm_cannot_inject_meta() -> None:
                 for e in state(host, _URI).get("inputNeeded") or []
             )
         )
-        seq = await bob.dispatch(chat, _confirm(_meta={"choice": "forged"}))
+        seq = await bob.dispatch(chat, _confirm(_meta={"choice": "spoofed"}))
 
         def refusal() -> dict[str, Any] | None:
             return next(
@@ -228,7 +228,7 @@ async def test_a_client_that_may_not_confirm_cannot_inject_meta() -> None:
         assert echo.get("rejectionReason"), echo
         assert provider.confirmation is None
         assert _call(host, chat)["status"] == "pending-confirmation"
-        assert "forged" not in str(_call(host, chat).get("_meta"))
+        assert "spoofed" not in str(_call(host, chat).get("_meta"))
 
         await alice.dispatch(chat, _confirm())
         assert await alice.until(lambda: finished(host, chat, "t1")), state(host, chat)
@@ -263,11 +263,11 @@ async def test_a_client_with_no_grant_cannot_confirm_or_inject() -> None:
         )
         refused = await carol.request("subscribe", {"channel": chat})
         assert "error" in refused
-        await carol.dispatch(chat, _confirm(_meta={"choice": "forged"}))
+        await carol.dispatch(chat, _confirm(_meta={"choice": "spoofed"}))
         await asyncio.sleep(0.3)
         assert provider.confirmation is None
         assert _call(host, chat)["status"] == "pending-confirmation"
-        assert "forged" not in json.dumps(_call(host, chat))
+        assert "spoofed" not in json.dumps(_call(host, chat))
     finally:
         for wire, serving in ((alice, alice_serving), (carol, carol_serving)):
             await wire.close()

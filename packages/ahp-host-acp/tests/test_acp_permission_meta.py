@@ -184,7 +184,7 @@ async def test_a_client_that_may_not_confirm_cannot_put_meta_on_the_answer(tmp_p
             "confirmed": "user-action",
             "selectedOptionId": "once",
         }
-        await bob.dispatch(chat, {**confirm, "_meta": {"choice": "forged"}})
+        await bob.dispatch(chat, {**confirm, "_meta": {"choice": "spoofed"}})
         assert await bob.until(
             lambda: any(
                 (f.get("params") or {}).get("rejectionReason")
