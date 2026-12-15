@@ -20,6 +20,7 @@ from types import EllipsisType, TracebackType
 from typing import Any, Final, Protocol, Self
 
 from ahp_protocol.channels import ROOT_URI
+from ahp_protocol.ext.agent_update import AGENT_UPDATES_CAPABILITY
 from ahp_protocol.ext.client_ext import CLIENT_EXTENSIONS_CAPABILITY, advertise
 from ahp_protocol.ext.redaction import REDACTION_CAPABILITY
 from ahp_protocol.ext.sharing import SESSION_SHARING_CAPABILITY
@@ -110,12 +111,18 @@ class ClientConfig:
     #: answers, advertised in ``_meta`` at ``initialize`` and ``reconnect`` so a host that relays
     #: an agent's requests (``ahp-py/clientExtension``) may ask it. Empty advertises nothing.
     ext_prefixes: tuple[str, ...] = ()
+    #: Opt in to ahp-py's agent updates: the host then sends ``ahp-py/chat/agentUpdate`` (an agent's
+    #: own updates, forwarded as they came) and a turn stream yields them as ``AgentUpdate``.
+    #: Advertised in ``_meta``; a host that does not know it never sends one.
+    agent_updates: bool = False
 
     def meta(self) -> JsonObject | None:
         """The ``_meta`` the handshake carries for the extensions this config opts in to."""
         meta: JsonObject = {}
         if self.redaction:
             meta[REDACTION_CAPABILITY] = {}
+        if self.agent_updates:
+            meta[AGENT_UPDATES_CAPABILITY] = {}
         if self.ext_prefixes:
             meta[CLIENT_EXTENSIONS_CAPABILITY] = advertise(self.ext_prefixes)
         return meta or None

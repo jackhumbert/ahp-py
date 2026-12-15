@@ -53,8 +53,10 @@ from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Protocol
 
+from ahp_protocol.ext.agent_update import is_agent_update_action
 from ahp_protocol.reducers import REDUCERS
 
+from ahp_host.core.agent_updates import accepts_agent_updates
 from ahp_host.core.redaction import RedactionError
 from ahp_host.core.seq import InMemorySequence, SequenceAllocator
 
@@ -249,6 +251,10 @@ class Sequencer:
     def _may_receive(
         self, subscriber: Subscriber | None, uri: str, envelope: Mapping[str, Any]
     ) -> bool:
+        # An extension action goes only to a peer that opted in, live and in a replay: a stock
+        # client must never receive an action it does not know.
+        if is_agent_update_action(envelope.get("action")) and not accepts_agent_updates(subscriber):
+            return False
         view = self._views.get(uri)
         if view is None or subscriber is None:
             return True

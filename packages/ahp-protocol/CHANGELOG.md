@@ -8,6 +8,14 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `ahp_protocol.ext.agent_update`
+
+- The ahp-py extension that forwards an agent's own updates to a chat's subscribers: the chat action
+  `ahp-py/chat/agentUpdate` (`{turnId, update}`), the client capability
+  `_meta["ahp-py/agentUpdates"] = {}` that a host requires before it sends one, and the helpers
+  `agent_update`, `is_agent_update_action`, `update_kind` and `apply_agent_update`, the reducer that
+  changes nothing (no upstream counterpart). `tests/unit/test_agent_update.py`.
+
 ### Added — `ahp_protocol.ext.client_ext`
 
 - The ahp-py extension that relays an agent's extension request to a client: the server-to-client

@@ -29,6 +29,7 @@ from typing import Any, Final
 
 from ahp_protocol import errors
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI, canonical_channel
+from ahp_protocol.ext.agent_update import AGENT_UPDATES_CAPABILITY
 from ahp_protocol.ext.client_ext import (
     CLIENT_EXTENSION_METHOD,
     CLIENT_EXTENSIONS_CAPABILITY,
@@ -3587,7 +3588,7 @@ class Host:
         }
         # `InitializeResult._meta` is the schema's slot for namespaced host
         # capabilities; a stock client ignores keys it does not know.
-        result["_meta"] = {REDACTION_CAPABILITY: {}}
+        result["_meta"] = {REDACTION_CAPABILITY: {}, AGENT_UPDATES_CAPABILITY: {}}
         if self._sharing is not None:
             result["_meta"][SESSION_SHARING_CAPABILITY] = True
         # "A host that supports search includes `search` in the `initialize`

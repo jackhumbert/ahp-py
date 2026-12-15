@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from ahp_protocol.ext.agent_update import agent_update
 from ahp_protocol.ext.structured import STRUCTURED_OUTPUT_ERROR_TYPE
 from ahp_protocol.reducers.clock import now_iso
 from ahp_protocol.types import IS_CLIENT_DISPATCHABLE
@@ -230,6 +231,8 @@ class ActionTurnSink:
         #: Called with every ``text_delta`` text before it is published; the
         #: structured-output fallback reads the reply through it.
         self.on_text: Callable[[str], None] | None = None
+        #: The `_meta` the turn's ``chat/turnComplete`` carries (`turn_result_meta`).
+        self.complete_meta: dict[str, Any] = {}
 
     @property
     def turn_id(self) -> str:
@@ -391,21 +394,21 @@ class ActionTurnSink:
             )
         return self._markdown_part_id
 
-    async def text_delta(self, text: str) -> None:
+    async def text_delta(self, text: str, *, meta: Mapping[str, Any] | None = None) -> None:
         if self.on_text is not None:
             self.on_text(text)
         part_id = await self._ensure_markdown_part()
-        await self._sequencer.publish(
-            self._channel,
-            {
-                "type": "chat/delta",
-                "turnId": self._turn_id,
-                "partId": part_id,
-                "content": text,
-            },
-        )
+        action: dict[str, Any] = {
+            "type": "chat/delta",
+            "turnId": self._turn_id,
+            "partId": part_id,
+            "content": text,
+        }
+        if meta:
+            action["_meta"] = dict(meta)
+        await self._sequencer.publish(self._channel, action)
 
-    async def reasoning_delta(self, text: str) -> None:
+    async def reasoning_delta(self, text: str, *, meta: Mapping[str, Any] | None = None) -> None:
         await self._open_segment("reasoning")
         if self._reasoning_part_id is None:
             self._reasoning_part_id = f"re-{uuid.uuid4()}"
@@ -425,15 +428,15 @@ class ActionTurnSink:
                     },
                 },
             )
-        await self._sequencer.publish(
-            self._channel,
-            {
-                "type": "chat/reasoning",
-                "turnId": self._turn_id,
-                "partId": self._reasoning_part_id,
-                "content": text,
-            },
-        )
+        reasoning: dict[str, Any] = {
+            "type": "chat/reasoning",
+            "turnId": self._turn_id,
+            "partId": self._reasoning_part_id,
+            "content": text,
+        }
+        if meta:
+            reasoning["_meta"] = dict(meta)
+        await self._sequencer.publish(self._channel, reasoning)
 
     async def tool_call_started(
         self,
@@ -707,6 +710,7 @@ class ActionTurnSink:
         success: bool = True,
         past_tense_message: str | None = None,
         result_metadata: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         action: dict[str, Any] = {
             "type": "chat/toolCallComplete",
@@ -717,11 +721,24 @@ class ActionTurnSink:
             # past-tense label and the row stayed in the present tense forever.
             "result": _tool_result(result, success, past_tense_message, result_metadata),
         }
+        if meta:
+            action["_meta"] = dict(meta)
         await self._ensure_runnable(call_id)
         await self._sequencer.publish(self._channel, action)
         # Back to the client's fallback rather than to a guess. What the agent
         # does between tool calls is something only the provider knows.
         await self.set_activity(None)
+
+    async def agent_update(self, update: Mapping[str, Any]) -> None:
+        """Forward one of the agent's own updates as an :data:`AGENT_UPDATE` action.
+
+        State is unchanged; only a connection that opted in is sent it (the sequencer).
+        """
+        await self._sequencer.publish(self._channel, agent_update(self._turn_id, update))
+
+    def turn_result_meta(self, meta: Mapping[str, Any]) -> None:
+        """Add to the `_meta` of the turn's ``chat/turnComplete``. A later call wins a clash."""
+        self.complete_meta.update(meta)
 
     async def turn_failed(
         self,
@@ -1651,6 +1668,7 @@ class TurnRunner:
                 "type": "chat/turnComplete",
                 "turnId": turn_id,
                 "duration": _elapsed_ms(started_at),
+                **({"_meta": dict(sink.complete_meta)} if sink.complete_meta else {}),
             },
         )
 

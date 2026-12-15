@@ -464,6 +464,18 @@ That runs in the publishing client's notification handler, and a read back to
 the same client would wait on a reply that handler is blocking. Schedule a task
 and read from there.
 
+### Passing the agent's `_meta` and updates on
+
+`isinstance(sink, ReportsAgentMeta)` says the sink takes more than `TurnSink` does: `text_delta`,
+`reasoning_delta` and `tool_call_completed` accept `meta=` (the action's `_meta`; for text and
+reasoning it is live only, since AHP's markdown and reasoning parts keep none), `turn_result_meta(meta)`
+adds to the `_meta` of `chat/turnComplete` (a later call wins a clash), and `agent_update(update)`
+publishes the agent's own update as `ahp-py/chat/agentUpdate`, state unchanged, to clients that
+advertised `ahp-py/agentUpdates`. A sink that is not one (a masking wrapper, say) takes none of it: pass
+nothing. It all reaches every client of the chat, and clients render well-known `_meta` keys, so pass
+an agent's `_meta` on only when the embedder opted in and can screen it (`ahp-host-acp` does:
+`forward_agent_meta`, `meta_filter`).
+
 ### Reading the request's `_meta`
 
 `AgentSessionContext.meta` is the `_meta` the client put on `createSession` (for `create_session`)

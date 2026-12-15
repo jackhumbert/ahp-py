@@ -79,6 +79,8 @@ class ToolCall:
     #: Text the host adds to the result, before the agent's own content (a
     #: policy's reason for refusing the call); never replaced by an update.
     notice: str | None = None
+    #: The agent's `_meta` on the call, key by key as its updates sent it (a later value wins).
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def merge(self, update: Mapping[str, Any]) -> None:
         """Fold in a `tool_call` or `tool_call_update`: absent fields keep their value."""
@@ -96,6 +98,8 @@ class ToolCall:
             self.content = [item for item in content if isinstance(item, Mapping)]
         if isinstance(status := update.get("status"), str) and status:
             self.status = status
+        if isinstance(meta := update.get("_meta"), Mapping):
+            self.meta.update({str(key): value for key, value in meta.items()})
         if self.kind == "other":
             self.kind = _guess_kind(self.raw_input)
 

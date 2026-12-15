@@ -31,6 +31,7 @@ from ahp_client.api.client import (
     connect,
 )
 from ahp_client.api.events import (
+    AgentUpdate,
     ChatMoved,
     Delta,
     InputRequested,
@@ -99,6 +100,7 @@ __all__ = [
     "KNOWN_TEMPLATE_VARIABLES",
     "UNREADABLE_CLAIM",
     "WIRE_ENCODINGS",
+    "AgentUpdate",
     "ApprovalPolicy",
     "Changeset",
     "ChangesetFile",

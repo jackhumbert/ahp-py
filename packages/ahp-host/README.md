@@ -865,6 +865,15 @@ session. The highest matching grant wins.
 | `session/activeClientSet`, `session/activeClientRemoved` | no | own client only, no customizations | yes |
 | automations | no | no | yes |
 
+### An agent's `_meta` and updates for clients
+
+A provider whose sink is a `ReportsAgentMeta` (the host's own is) can put an agent's `_meta` on the
+action that carries its text, on a tool call, and on the turn's `chat/turnComplete`, and can forward an
+update of the agent's own as `ahp-py/chat/agentUpdate`, which changes no state. The host sends that
+action only to a connection that advertised `_meta["ahp-py/agentUpdates"]` (it advertises the
+capability in `InitializeResult._meta`), and refuses a client that tries to dispatch it. What the agent
+says reaches every subscriber of the chat: relay it only as the embedder chose.
+
 ### A request's `_meta` for the provider
 
 `AgentSessionContext.meta` carries the `createSession` request's `_meta` to `create_session`, and the

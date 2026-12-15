@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added — passing the agent's `_meta` and updates on to clients
+
+- `forward_agent_meta` (config file, `acp` agent options, `AgentSpec.forward_agent_meta`; default
+  `false`) keeps the agent's `_meta`: on `tool_call` and `tool_call_update` as the tool call's
+  `_meta` (merged across a call's updates; an update that changes only `_meta` is published too), on
+  `agent_message_chunk` and `agent_thought_chunk` as the `_meta` of the live `chat/delta` and
+  `chat/reasoning` action (AHP keeps no `_meta` on those parts, so a snapshot has none), and the
+  `session/prompt` result's `_meta` as the `_meta` of `chat/turnComplete` (steering follow-ups: a
+  later result wins a clash). `user_message_chunk` has no place in AHP and is not carried.
+- `forward_update_prefixes` (config file, `acp` agent options,
+  `AgentSpec.forward_update_prefixes`; default none) forwards a `sessionUpdate` whose kind starts
+  with a prefix, and that this adapter does not translate, as the ahp-py action
+  `ahp-py/chat/agentUpdate` (`{turnId, update}`, the agent's object as it came), to clients that
+  advertised `ahp-py/agentUpdates`; no state changes.
+- Security-relevant: an agent's `_meta` reaches every client of the chat, and clients render
+  well-known keys (a tool call's terminal), so both are opt-in; `ahp-py/` keys are dropped from
+  `_meta`, `meta_filter` sees every `_meta` as `session/update:<kind>` or `session/prompt:result`,
+  and a sink that is not a `ReportsAgentMeta` gets none of the message or result `_meta` and no
+  updates. `tests/test_acp_agent_updates.py`.
+
 ### Added — forwarding a client's `_meta` to the agent
 
 - `forward_meta` (config file, `acp` agent options, `AgentSpec.forward_meta`; default `false`)

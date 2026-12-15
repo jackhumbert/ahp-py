@@ -74,6 +74,7 @@ __all__ = [
     "ReadsClientPlugins",
     "ReconfiguresChats",
     "RelaysToClients",
+    "ReportsAgentMeta",
     "ResolvesInput",
     "ResumableAgentProvider",
     "ResumesOnRestore",
@@ -1948,6 +1949,52 @@ class TurnSink(Protocol):
         the host refuses otherwise rather than parking a request no one will
         ever answer.
         """
+        ...
+
+
+@runtime_checkable
+class ReportsAgentMeta(Protocol):
+    """Optional on a :class:`TurnSink`: carry an agent's own `_meta` and updates to clients.
+
+    The host's own sink implements it; a wrapper that rewrites what a provider reports (masking,
+    redaction) does not unless it also screens these, so a provider checks
+    ``isinstance(sink, ReportsAgentMeta)`` and, when it is not, reports nothing extra. None of it
+    changes state a client reads back from a snapshot: *meta* rides on the action that carries
+    the text or the call, and an update is the ahp-py ``ahp-py/chat/agentUpdate`` action, sent
+    only to clients that opted in (`ahp_protocol.ext.agent_update`).
+
+    **What the agent says here reaches every subscriber of the chat**: a client may render
+    well-known `_meta` keys, so a provider passes an agent's `_meta` on only when its embedder
+    opted in and can screen it.
+    """
+
+    async def text_delta(self, text: str, *, meta: Mapping[str, Any] | None = None) -> None:
+        """`TurnSink.text_delta`, with *meta* as the `chat/delta` action's `_meta`."""
+        ...
+
+    async def reasoning_delta(self, text: str, *, meta: Mapping[str, Any] | None = None) -> None:
+        """`TurnSink.reasoning_delta`, with *meta* as the `chat/reasoning` action's `_meta`."""
+        ...
+
+    async def tool_call_completed(
+        self,
+        call_id: str,
+        result: Any = None,
+        *,
+        success: bool = True,
+        past_tense_message: str | None = None,
+        result_metadata: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> None:
+        """`TurnSink.tool_call_completed`, with *meta* as the call's `_meta`."""
+        ...
+
+    async def agent_update(self, update: Mapping[str, Any]) -> None:
+        """Forward *update*, the agent's own update object, to the chat's subscribers."""
+        ...
+
+    def turn_result_meta(self, meta: Mapping[str, Any]) -> None:
+        """Add *meta* to the `chat/turnComplete` action's `_meta`; a later call wins a clash."""
         ...
 
 

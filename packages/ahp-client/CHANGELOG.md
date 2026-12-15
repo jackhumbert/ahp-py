@@ -6,6 +6,15 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — agent updates and the `_meta` of an event
+
+- `connect(..., agent_updates=True)` (`ClientConfig.agent_updates`) advertises `ahp-py/agentUpdates`
+  in `_meta`; a host that forwards an agent's own updates then sends `ahp-py/chat/agentUpdate`, and a
+  turn stream yields `AgentUpdate` (`kind`, `update`, `turn_id`). It is live only and changes no
+  mirror state. Every event now has `meta`, the action's `_meta` (`{}` when none): on `Delta`,
+  `Reasoning`, the tool call events and `TurnCompleted` it is what the host passed on from the agent.
+  `tests/client/test_agent_update_event.py`.
+
 ### Added — `_meta` on `create_session` and `open_session`
 
 - `Client.create_session(..., meta=...)` sends the mapping as `createSession`'s `_meta` (the

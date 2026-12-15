@@ -107,6 +107,8 @@ def build_host(settings: Settings) -> Host:
             steer_method=settings.steer_method,
             client_ext_prefixes=settings.client_ext_prefixes,
             forward_meta=settings.forward_meta,
+            forward_agent_meta=settings.forward_agent_meta,
+            forward_update_prefixes=settings.forward_update_prefixes,
             env=settings.env,
             model_command=settings.model_command,
             config_options=settings.config_options,

@@ -73,6 +73,16 @@ session is started for. It is an ahp-py extension ahead of the spec, sent in
 session's `origin`, and a stock host ignores it. Anything that is not a
 delegation origin is a `ValueError`, before any request.
 
+### An agent's own updates and `_meta` (ahp-py extension)
+
+A host may forward what its agent sends beyond the standard events. `connect(url, agent_updates=True)`
+opts in: the stream then yields `AgentUpdate` (`event.kind`, the agent's own name for it, and
+`event.update`, its object as it came) for the update kinds the host was set to forward. These
+are live only, are in no snapshot and change nothing in `client.mirror`. Every event has `.meta`, the
+action's `_meta`; on `Delta`, `Reasoning`, tool call events and `TurnCompleted` it is the agent's
+`_meta` when the host was set to pass it on. It is the agent's word, not the host's: do not act on
+a key in it without knowing the agent.
+
 ### Passing `_meta` with a session
 
 `create_session(meta={...})` and `open_session(uri, meta={...})` send the mapping as the request's

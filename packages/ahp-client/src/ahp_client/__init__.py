@@ -26,6 +26,7 @@ async def main() -> None:
 from __future__ import annotations
 
 from ahp_client.api import (
+    AgentUpdate,
     ApprovalPolicy,
     Changeset,
     ChangesetFile,
@@ -115,6 +116,7 @@ from ahp_client.serve.inputs import WaitingEntry
 __version__ = "0.1.0"
 
 __all__ = [
+    "AgentUpdate",
     "AhpClient",
     "AhpClientError",
     "ApprovalPolicy",

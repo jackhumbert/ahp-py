@@ -16,12 +16,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
+from ahp_protocol.ext.agent_update import AGENT_UPDATE, update_kind
 from ahp_protocol.ext.redaction import MESSAGE_REDACTED, PART_REDACTED
 from ahp_protocol.types import JsonObject
 
 from ahp_client.client import actions, elicitation
 
 __all__ = [
+    "AgentUpdate",
     "ChatMoved",
     "Delta",
     "InputRequested",
@@ -91,6 +93,13 @@ class _Base:
     @property
     def turn_id(self) -> str:
         return str(self.action.get("turnId", ""))
+
+    @property
+    def meta(self) -> JsonObject:
+        """The action's ``_meta`` -- on a ``Delta``, a ``Reasoning``, a tool call's actions and a
+        ``TurnCompleted`` it is whatever the host passed on from the agent (``{}`` when none)."""
+        raw = self.action.get("_meta")
+        return raw if isinstance(raw, dict) else {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,6 +631,25 @@ class MessageRedacted(_Base):
 
 
 @dataclass(frozen=True, slots=True)
+class AgentUpdate(_Base):
+    """One of the agent's own updates, forwarded as it came (ahp-py extension; needs opt-in).
+
+    ``update`` is the agent's object unmodified and ``kind`` its own name for it (ACP's
+    ``sessionUpdate``). Nothing in the mirror changes: this is an observation, live only, and it
+    is not in any snapshot. Treat it as the agent's word, not the host's.
+    """
+
+    @property
+    def update(self) -> JsonObject:
+        raw = self.action.get("update")
+        return raw if isinstance(raw, dict) else {}
+
+    @property
+    def kind(self) -> str:
+        return update_kind(self.action)
+
+
+@dataclass(frozen=True, slots=True)
 class UnknownEvent(_Base):
     """An action type we do not model.
 
@@ -653,6 +681,7 @@ TurnEvent: TypeAlias = (
     | TurnCancelled
     | PartRedacted
     | MessageRedacted
+    | AgentUpdate
     | UnknownEvent
 )
 
@@ -661,6 +690,7 @@ TurnEvent: TypeAlias = (
 _EXTENSION_BY_TYPE: dict[str, Any] = {
     PART_REDACTED: PartRedacted,
     MESSAGE_REDACTED: MessageRedacted,
+    AGENT_UPDATE: AgentUpdate,
 }
 
 #: Action type -> event class. Anything absent becomes `UnknownEvent`.

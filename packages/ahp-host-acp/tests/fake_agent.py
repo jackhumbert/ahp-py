@@ -42,6 +42,9 @@ The prompt text picks the behaviour:
                    ``steered: <text blocks of that request>`` and end the turn
 - ``steererror``   the same, but answer it with an error (-32000 "not now"); reply "refused"
 - ``held F``       text "ready", then wait until the file F exists; reply "first done"
+- ``agentmeta``    updates that carry `_meta` and a vendor kind: a thought, a message, a tool call
+                   (`_meta` on the call, on a `_meta`-only update, and on its completion), an
+                   `_acme/progress` update and an `_other/note` one; the turn's result has `_meta`
 - ``caps``         reply the ``clientCapabilities`` the client sent at initialize, as JSON
 - ``clients J``    J is a JSON array of ``{method, params}``: send each to the client as a
                    request (with this session's id; a string ``"$terminal"`` in params
@@ -506,6 +509,42 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
             time.sleep(0.02)
         text(session_id, "first done")
         return {"stopReason": "end_turn"}
+    if words == "agentmeta":
+        trace = {"trace": "t-1", "ahp-py/redaction": {"reason": "spoofed"}}
+        update(
+            session_id,
+            {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "hmm"},
+                "_meta": trace,
+            },
+        )
+        update(
+            session_id,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Hi"},
+                "_meta": {"trace": "m-1"},
+            },
+        )
+        shown = {"toolCallId": "mc1", "title": "look", "kind": "read", "status": "in_progress"}
+        update(session_id, {"sessionUpdate": "tool_call", **shown, "_meta": {"a": 1, **trace}})
+        update(
+            session_id,
+            {"sessionUpdate": "tool_call_update", "toolCallId": "mc1", "_meta": {"b": 2}},
+        )
+        update(
+            session_id,
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "mc1",
+                "status": "completed",
+                "_meta": {"c": 3},
+            },
+        )
+        update(session_id, {"sessionUpdate": "_acme/progress", "done": 3, "_meta": {"p": 1}})
+        update(session_id, {"sessionUpdate": "_other/note", "text": "not forwarded"})
+        return {"stopReason": "end_turn", "_meta": {"cost": {"usd": 1}, "ahp-py/x": 1}}
     if words == "caps":
         text(session_id, json.dumps(state["client_caps"]))
         return {"stopReason": "end_turn"}

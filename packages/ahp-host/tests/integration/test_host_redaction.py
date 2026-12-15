@@ -162,7 +162,8 @@ async def test_host_redaction_is_live_for_opted_in_and_never_unknown_to_stock() 
     try:
         chat, stock, opted = scenario.chat, scenario.stock, scenario.opted
         for wire in (stock, opted):
-            assert wire.initialized["_meta"] == {EXTENSION: {}}
+            # Both are advertised to everyone; neither is required of a client.
+            assert wire.initialized["_meta"] == {EXTENSION: {}, "ahp-py/agentUpdates": {}}
         part_id = scenario.part_id()
 
         envelope = await host.redact(chat, "t2", part_id, "leaked", actor="ops")

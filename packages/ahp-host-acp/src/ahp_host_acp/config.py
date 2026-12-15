@@ -23,6 +23,9 @@
     # client_ext_prefixes = ["_vendor/"]
     # Pass a client's _meta to the agent (a security decision; see the README).
     # forward_meta = true
+    # Keep the agent's _meta for its clients, and forward update kinds it has no use for.
+    # forward_agent_meta = true
+    # forward_update_prefixes = ["_vendor/"]
 
     [policy]                      # advisory tool policy; host_tools serves fs/* and terminal/*
     # host_tools = true
@@ -98,6 +101,8 @@ _KEYS = frozenset(
         "steer_method",
         "client_ext_prefixes",
         "forward_meta",
+        "forward_agent_meta",
+        "forward_update_prefixes",
         "env",
         "models",
         "model_command",
@@ -144,6 +149,8 @@ class Settings:
     steer_method: str | None = None
     client_ext_prefixes: tuple[str, ...] = ()
     forward_meta: bool = False
+    forward_agent_meta: bool = False
+    forward_update_prefixes: tuple[str, ...] = ()
     verbose: bool = False
 
 
@@ -241,6 +248,22 @@ def _forward_meta(data: Mapping[str, Any]) -> bool:
     if not isinstance(value, bool):
         raise ConfigError("forward_meta must be true or false")
     return value
+
+
+def _forward_agent_meta(data: Mapping[str, Any]) -> bool:
+    value = data.get("forward_agent_meta", False)
+    if not isinstance(value, bool):
+        raise ConfigError("forward_agent_meta must be true or false")
+    return value
+
+
+def _forward_update_prefixes(data: Mapping[str, Any]) -> tuple[str, ...]:
+    value = data.get("forward_update_prefixes", [])
+    if not isinstance(value, list | tuple) or not all(isinstance(p, str) and p for p in value):
+        raise ConfigError(
+            "forward_update_prefixes must be a list of non-empty sessionUpdate kind prefixes"
+        )
+    return tuple(dict.fromkeys(value))
 
 
 def _turn_timeout(data: Mapping[str, Any]) -> float | None:
@@ -497,6 +520,8 @@ def load(args: argparse.Namespace) -> Settings:
         steer_method=_steer_method(data),
         client_ext_prefixes=_client_ext_prefixes(data),
         forward_meta=_forward_meta(data),
+        forward_agent_meta=_forward_agent_meta(data),
+        forward_update_prefixes=_forward_update_prefixes(data),
         env=_strings(data, "env"),
         config_options=_option_values(data),
         mcp_servers=_mcp_servers(data),

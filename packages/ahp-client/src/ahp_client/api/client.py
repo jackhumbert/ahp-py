@@ -148,6 +148,7 @@ def connect(
     reconnect: bool = True,
     resources: ResourceServer | None = None,
     redaction: bool = False,
+    agent_updates: bool = False,
     extensions: ClientExtensions | Mapping[str, ExtensionHandler] | None = None,
     **host_options: Any,
 ) -> ClientContext:
@@ -174,6 +175,11 @@ def connect(
     mirror applies them and the stream yields ``PartRedacted`` /
     ``MessageRedacted``. It is folded into ``client_config``, so a config passed
     in *host_options* keeps its other fields.
+
+    *agent_updates=True* opts in to ahp-py's agent updates: a host that forwards an agent's own
+    updates (``ahp-host-acp``'s ``forward_update_prefixes``) then sends them as
+    ``ahp-py/chat/agentUpdate`` and the stream yields ``AgentUpdate``. Folded into
+    ``client_config`` like *redaction*.
 
     *extensions* answers an agent's extension requests that the host relays to this client
     (``ahp-py/clientExtension``): a :class:`~ahp_client.serve.ClientExtensions`, or a mapping of
@@ -230,6 +236,9 @@ def connect(
     if redaction:
         cfg = host_options.pop("client_config", None) or ClientConfig()
         host_options["client_config"] = dataclasses.replace(cfg, redaction=True)
+    if agent_updates:
+        cfg = host_options.pop("client_config", None) or ClientConfig()
+        host_options["client_config"] = dataclasses.replace(cfg, agent_updates=True)
 
     if extensions is not None:
         answers = (

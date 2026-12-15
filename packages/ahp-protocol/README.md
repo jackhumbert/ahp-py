@@ -283,6 +283,12 @@ for action in (
 assert state["parts"][0]["content"] == "Hello"
 ```
 
+`ahp_protocol.ext.agent_update` forwards an agent's own updates: a host that runs an agent protocol with
+updates this ecosystem has no state for publishes `ahp-py/chat/agentUpdate` (`{turnId, update}`, the
+agent's object as it came) on the chat channel. It changes no state (`apply_agent_update` returns the
+state it was given, as the stock reducer does), is live only, is never client-dispatchable, and is sent
+only to a connection that advertised `_meta["ahp-py/agentUpdates"] = {}` at initialize or reconnect.
+
 `ahp_protocol.ext.redaction` is the extension for redacting content after it was
 published. A host rewrites a response part (or a turn's user message) to a marker
 that uses only existing part kinds, `[redacted]` plus a reason and time under

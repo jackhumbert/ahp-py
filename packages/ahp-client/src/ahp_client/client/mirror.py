@@ -29,6 +29,7 @@ from enum import Enum
 from typing import Any, Final
 
 from ahp_protocol.channels import ROOT_URI, reducer_for_state
+from ahp_protocol.ext.agent_update import apply_agent_update, is_agent_update_action
 from ahp_protocol.ext.model_responses import model_response_reducer
 from ahp_protocol.ext.redaction import apply_redaction, is_redaction_action
 from ahp_protocol.reducers import REDUCERS, Reducer
@@ -456,6 +457,8 @@ class StateMirror:
         """
         if channel.reducer_name == "chat" and is_redaction_action(action):
             channel.confirmed = apply_redaction(channel.confirmed, action)
+        elif channel.reducer_name == "chat" and is_agent_update_action(action):
+            channel.confirmed = apply_agent_update(channel.confirmed, action)
         else:
             channel.confirmed = channel.reducer(channel.confirmed, action)
 

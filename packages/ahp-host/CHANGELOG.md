@@ -10,6 +10,21 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — an agent's `_meta` and updates reach clients (`ReportsAgentMeta`)
+
+- `TurnSink`s the host builds implement the optional `ahp_host.provider.base.ReportsAgentMeta`:
+  `text_delta(meta=)`, `reasoning_delta(meta=)` and `tool_call_completed(meta=)` put the mapping
+  on the action's `_meta` (live only: AHP keeps no `_meta` on a markdown or reasoning part, and a
+  tool call's `_meta` is state), `turn_result_meta(meta)` adds to the `_meta` of the turn's
+  `chat/turnComplete`, and `agent_update(update)` publishes the ahp-py action
+  `ahp-py/chat/agentUpdate` (`ahp_protocol.ext.agent_update`). Security-relevant: it is delivered
+  only to connections that advertised `ahp-py/agentUpdates` (live and in a replay, so a stock
+  client never receives an action it does not know), the host advertises the capability in
+  `InitializeResult._meta`, a client cannot dispatch the action itself (the unconditional
+  client-dispatchable check), and a wrapper sink that rewrites what a provider reports does not
+  implement the protocol, so nothing passes through it unscreened.
+  `tests/unit/test_agent_updates.py`.
+
 ### Added — a request's `_meta` reaches the provider (`AgentSessionContext.meta`)
 
 - `AgentSessionContext.meta` is the `_meta` of the `createSession` request for

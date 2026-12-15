@@ -105,6 +105,7 @@ from ahp_host.provider.base import (
     ModelInfo,
     NoRelayClientError,
     RelaysToClients,
+    ReportsAgentMeta,
     ToolConfirmation,
     TurnSink,
     UserMessage,
@@ -120,7 +121,7 @@ from ahp_host_acp.changes import Diff, SessionEdits, diffs_of
 from ahp_host_acp.client_methods import ExtHandler
 from ahp_host_acp.client_tools import RelayTool
 from ahp_host_acp.mcp import McpServer
-from ahp_host_acp.meta import MetaFilter, screen
+from ahp_host_acp.meta import PROMPT_RESULT, UPDATE_PREFIX, MetaFilter, screen
 from ahp_host_acp.options import AgentOptions, coerce, same
 from ahp_host_acp.paths import directory_of
 from ahp_host_acp.roots import Roots, as_roots
@@ -253,6 +254,27 @@ class AgentSpec:
     #: copy of the keys that survived. It returns what to pass on; an empty mapping drops all.
     #: A filter that raises passes nothing. Python only, not a config-file key.
     meta_filter: MetaFilter | None = None
+    #: Keep the agent's `_meta` for its clients, on `tool_call` and `tool_call_update` (the tool
+    #: call's `_meta`, merged across the call's updates), on `agent_message_chunk` and
+    #: `agent_thought_chunk` (the `_meta` of the live `chat/delta` and `chat/reasoning` action:
+    #: AHP's state has nowhere to keep it), and the `session/prompt` result's `_meta` (the
+    #: `_meta` of `chat/turnComplete`; with steering follow-ups, a later result wins a clash).
+    #: **A security decision:** it reaches every client of the chat, and clients render
+    #: well-known `_meta` keys (a tool call's terminal, say), so a hostile agent could drive
+    #: them. Off by default; keys in the ``ahp-py/`` namespace are never kept; `meta_filter` sees
+    #: the rest, with the method ``session/update:<kind>`` or ``session/prompt:result``. Dropped
+    #: for a sink that does not implement `ahp_host.provider.base.ReportsAgentMeta` (message
+    #: and result `_meta` only; a tool call's goes wherever the sink takes it).
+    forward_agent_meta: bool = False
+    #: Forward `sessionUpdate` kinds this adapter does not translate, by prefix: an update whose
+    #: kind starts with one of these is published to the chat's subscribers as the
+    #: ``ahp-py/chat/agentUpdate`` action (``{turnId, update}``, the agent's object as it came),
+    #: to clients that opted in with the ``ahp-py/agentUpdates`` capability only, and changes no
+    #: state. The standard kinds this adapter translates (messages, thoughts, tool calls, plans,
+    #: usage, options and the rest) are never forwarded this way; one it does not use
+    #: (`notice`, say) is. Not part of a snapshot or a replay for a client that never opted in.
+    #: Empty (the default): none.
+    forward_update_prefixes: tuple[str, ...] = ()
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -1211,7 +1233,11 @@ class AcpSession:
         if isinstance(event, AgentMessageChunk):
             text = _text_block(event.content)
             if text:
-                await sink.text_delta(text)
+                meta = self._from_agent(event.raw, event.meta)
+                if meta and isinstance(sink, ReportsAgentMeta):
+                    await sink.text_delta(text, meta=meta)
+                else:
+                    await sink.text_delta(text)
             elif not await show_block(_mapping(event.content), sink):
                 log.debug(
                     "ignoring a %s block in the agent's message",
@@ -1221,13 +1247,49 @@ class AcpSession:
             # The sink times live reasoning runs; history replayed by `session/load` has no timing.
             text = _text_block(event.content)
             if text:
-                await sink.reasoning_delta(text)
+                meta = self._from_agent(event.raw, event.meta)
+                if meta and isinstance(sink, ReportsAgentMeta):
+                    await sink.reasoning_delta(text, meta=meta)
+                else:
+                    await sink.reasoning_delta(text)
         elif isinstance(event, AcpToolCall | AcpToolCallUpdate):
             await self._on_tool_call(chat, event.raw, sink)
+        elif self._forwards(event.raw) and isinstance(sink, ReportsAgentMeta):
+            await sink.agent_update(event.raw)
         else:
             # A kind this provider has no use for, a user-message replay, or an
             # update missing a field its kind requires.
             log.debug("ignoring session update %s", getattr(event, "kind", type(event).__name__))
+
+    def _meta_kwarg(self, call: ToolCall) -> dict[str, Any]:
+        """``{"meta": ...}`` for a sink call if *call*'s `_meta` may go on, else ``{}``.
+
+        A keyword only when there is something to pass, as `result_metadata` is: a sink written
+        before this had no such keyword.
+        """
+        screened = screen(
+            f"{UPDATE_PREFIX}tool_call",
+            call.meta,
+            self._spec.forward_agent_meta,
+            self._spec.meta_filter,
+        )
+        return {"meta": screened} if screened else {}
+
+    def _forwards(self, update: Mapping[str, Any]) -> bool:
+        """Whether *update*'s kind is one `AgentSpec.forward_update_prefixes` asks to forward."""
+        kind = update.get("sessionUpdate")
+        return (
+            isinstance(kind, str)
+            and bool(kind)
+            and kind.startswith(self._spec.forward_update_prefixes)
+        )
+
+    def _from_agent(self, update: Mapping[str, Any], meta: Any) -> dict[str, Any] | None:
+        """An agent update's `_meta` as it may go to clients: see :mod:`ahp_host_acp.meta`."""
+        kind = update.get("sessionUpdate")
+        return screen(
+            f"{UPDATE_PREFIX}{kind}", meta, self._spec.forward_agent_meta, self._spec.meta_filter
+        )
 
     async def _on_usage(self, chat: _Chat, update: UsageUpdate) -> None:
         """`usage_update`: tokens in context, the window's size, and the cost.
@@ -1309,7 +1371,9 @@ class AcpSession:
             return
         call = chat.calls.setdefault(call_id, ToolCall(call_id))
         before = call.progress_line()
+        before_meta = dict(call.meta)
         call.merge(update)
+        announced = call_id in chat.announced
         await self._announce(chat, call, sink)
         if call.finished:
             await self._complete(chat, call, sink)
@@ -1317,7 +1381,12 @@ class AcpSession:
         if "content" in update:
             self._note_diffs(chat, call)
         if call.progress_line() != before:
-            await sink.tool_call_delta(call_id, invocation_message=call.progress_line())
+            await sink.tool_call_delta(
+                call_id, invocation_message=call.progress_line(), **self._meta_kwarg(call)
+            )
+        elif announced and call.meta != before_meta and (extra := self._meta_kwarg(call)):
+            # Only its `_meta` moved: publish the call's merged `_meta` with the line it has.
+            await sink.tool_call_delta(call_id, invocation_message=call.progress_line(), **extra)
         if "content" in update and call.content:
             await sink.tool_call_output(call_id, text_of(call.content))
 
@@ -1325,10 +1394,11 @@ class AcpSession:
         if call.call_id in chat.announced:
             return
         chat.announced.add(call.call_id)
+        extra = self._meta_kwarg(call)
         await sink.tool_call_started(
-            call.call_id, call.name, call.raw_input, display_name=call.display_name
+            call.call_id, call.name, call.raw_input, display_name=call.display_name, **extra
         )
-        await sink.tool_call_delta(call.call_id, invocation_message=call.progress_line())
+        await sink.tool_call_delta(call.call_id, invocation_message=call.progress_line(), **extra)
 
     async def _complete(self, chat: _Chat, call: ToolCall, sink: TurnSink) -> None:
         """Finish a call. A completed edit's result carries a `fileEdit` per
@@ -1357,6 +1427,9 @@ class AcpSession:
         extra: dict[str, Any] = (
             {"result_metadata": call.result_metadata} if call.result_metadata is not None else {}
         )
+        # Only to a sink that takes it: its `tool_call_completed` has the keyword.
+        if isinstance(sink, ReportsAgentMeta) and (meta := self._meta_kwarg(call)):
+            extra.update(meta)
         await sink.tool_call_completed(
             call.call_id,
             {"content": [*notice, *text_of(call.content, shown=shown), *edits]},
@@ -1810,6 +1883,14 @@ class AcpSession:
             return False
         del chat.declines[:sent_declines]
         await self._close_open_calls(chat, sink)
+        result_meta = screen(
+            PROMPT_RESULT,
+            result.get("_meta"),
+            self._spec.forward_agent_meta,
+            self._spec.meta_filter,
+        )
+        if result_meta and isinstance(sink, ReportsAgentMeta):
+            sink.turn_result_meta(result_meta)
         await self._report_usage(chat, result, sink)
         stop = result.get("stopReason")
         if stop in ("end_turn", None):
