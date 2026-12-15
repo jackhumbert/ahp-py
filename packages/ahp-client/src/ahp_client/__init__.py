@@ -109,6 +109,7 @@ from ahp_client.client import (
     TransportError,
     is_session_gone,
 )
+from ahp_client.client.actions import embedded_resource_attachment
 from ahp_client.serve.inputs import WaitingEntry
 
 # The one place the version is written. `pyproject.toml` declares `version` as
@@ -193,6 +194,7 @@ __all__ = [
     "connect",
     "deny_all",
     "describe_claim",
+    "embedded_resource_attachment",
     "event_for",
     "is_session_gone",
     "new_terminal_uri",

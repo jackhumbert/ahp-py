@@ -64,6 +64,16 @@ result = await session.prompt("Summarise README.md", approvals="reads")
 print(result.text)
 ```
 
+Attachments go with the prompt: `attachments=[...]` takes the protocol's `MessageAttachment`
+objects, and `embedded_resource_attachment(png_bytes, "image/png", "shot.png")` builds an inline one.
+
+```python
+from ahp_client import embedded_resource_attachment
+
+shot = embedded_resource_attachment(png_bytes, "image/png", "shot.png")
+result = await session.prompt("What is in this picture?", attachments=[shot])
+```
+
 ### Starting a session on another's behalf
 
 `create_session(origin=delegation_origin(session, chat, tool_call_id))`

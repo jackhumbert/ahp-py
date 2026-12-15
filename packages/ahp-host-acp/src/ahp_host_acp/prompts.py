@@ -197,7 +197,11 @@ class PromptBuilder:
         if not isinstance(data, str) or not isinstance(mime, str):
             return []
         if mime.startswith("image/") and self._image:
-            return [{"type": "image", "data": data, "mimeType": mime}]
+            block = {"type": "image", "data": data, "mimeType": mime}
+            name = attachment.get("label")
+            if isinstance(name, str) and name:
+                block["uri"] = name
+            return [block]
         if mime.startswith("audio/") and self._audio:
             return [{"type": "audio", "data": data, "mimeType": mime}]
         if not self.embedded:

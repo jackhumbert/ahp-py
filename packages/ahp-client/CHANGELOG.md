@@ -6,6 +6,13 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — attachments on a prompt
+
+- `Chat.prompt(text, attachments=[...])` (and `Session.prompt`, `TurnStream`) sends the protocol's
+  `MessageAttachment` objects on the `chat/turnStarted` message. `embedded_resource_attachment(data,
+  content_type, name=None)` (`ahp_client`, `ahp_client.client.actions`) builds an inline one from bytes or
+  base64; `name` is its `label`. `tests/client/test_actions.py`.
+
 ### Added — `_meta` on a confirmation's answer
 
 - `ToolCallReady.approve(meta=)` and `deny(meta=)`, and `actions.tool_call_approved(meta=)` /

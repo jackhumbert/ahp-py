@@ -20,6 +20,7 @@ consumer reaches the same shapes through `ToolCallReady.approve()`,
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -58,6 +59,28 @@ def _identifier(field: str, value: str) -> str:
     if not value:
         raise InvalidArgument(f"{field} is required on this action and was empty")
     return value
+
+
+def embedded_resource_attachment(
+    data: bytes | str,
+    content_type: str,
+    name: str | None = None,
+) -> JsonObject:
+    """An inline `MessageEmbeddedResourceAttachment`, for `Chat.prompt(attachments=[...])`.
+
+    *data* is raw bytes (base64-encoded here) or an already base64 string, passed through
+    unchanged. *name* becomes the attachment's `label`, which the protocol requires; without
+    one it is the empty string.
+    """
+    if not content_type:
+        raise InvalidArgument("content_type is required on an attachment and was empty")
+    encoded = data if isinstance(data, str) else base64.b64encode(data).decode("ascii")
+    return {
+        "type": "embeddedResource",
+        "label": name or "",
+        "data": encoded,
+        "contentType": content_type,
+    }
 
 
 def turn_started(

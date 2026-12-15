@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from ahp_protocol.reducers import chat_reducer
 
+from ahp_client import embedded_resource_attachment
 from ahp_client.api import ToolCallReady, connect
 from ahp_client.api.events import ToolCallResultReview
 from ahp_client.client import actions
@@ -118,6 +119,39 @@ async def test_a_client_started_turn_records_when_it_started() -> None:
     idle = {"resource": CHAT, "title": "t", "status": 1, "turns": [], "activeTurn": None}
     active = chat_reducer(idle, action)["activeTurn"]
     assert active["startedAt"] == action["startedAt"]
+
+
+async def test_a_prompt_with_attachments_puts_them_on_the_turn_started_action() -> None:
+    host = _session_host()
+    await host.start()
+    shot = embedded_resource_attachment(b"\x89PNG", "image/png", "shot.png")
+    link = {"type": "resource", "label": "a.py", "uri": "file:///a.py"}
+    async with connect(transport=host.transport()) as client:
+        session = await client.create_session(provider="echo")
+        chat = await session.chat()
+        started = asyncio.get_running_loop().create_task(
+            chat.prompt("look", turn_id=TURN, attachments=[shot, link]).__anext__()
+        )
+        await asyncio.sleep(0.05)
+        started.cancel()
+    await host.stop()
+
+    action = _dispatched(host)[-1]
+    assert action["type"] == "chat/turnStarted"
+    assert action["message"]["attachments"] == [shot, link]
+    assert shot == {
+        "type": "embeddedResource",
+        "label": "shot.png",
+        "data": "iVBORw==",
+        "contentType": "image/png",
+    }
+
+
+def test_an_embedded_attachment_takes_base64_as_given_and_needs_a_content_type() -> None:
+    assert embedded_resource_attachment("eA==", "image/png")["data"] == "eA=="
+    assert embedded_resource_attachment("eA==", "image/png")["label"] == ""
+    with pytest.raises(ValueError, match="content_type"):
+        embedded_resource_attachment(b"x", "")
 
 
 # ── cancelling one ───────────────────────────────────────────────────────────

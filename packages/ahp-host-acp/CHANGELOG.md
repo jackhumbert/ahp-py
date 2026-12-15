@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added — an inline image's name reaches the agent
+
+- An inline `embeddedResource` image sent as an ACP `image` block now carries the attachment's `label`
+  as the block's `uri`; one without a label is sent as before. `tests/test_prompts.py`.
+
 ### Added — a permission request's `_meta`, both ways
 
 - An agent's `session/request_permission` `_meta` becomes the `_meta` of the confirmation the clients

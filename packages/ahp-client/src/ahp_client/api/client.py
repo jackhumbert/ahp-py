@@ -1018,6 +1018,11 @@ class Session:
     def prompt(self, text: str, **kwargs: Any) -> TurnStream:
         """Start a turn. Keywords are :class:`TurnStream`'s.
 
+        ``attachments`` is a sequence of the protocol's ``MessageAttachment`` objects
+        (``resource``, ``embeddedResource``, ``simple``, ``annotations``, ``chat``), sent as
+        the message's attachments; :func:`ahp_client.embedded_resource_attachment` builds an
+        inline one from bytes.
+
         ``output_schema`` (an ahp-py extension) is a JSON Schema the host
         should make the agent's result conform to; the validated value comes
         back as ``TurnCompleted.structured``. A stock host ignores it.
@@ -1533,6 +1538,11 @@ class Chat:
     def prompt(self, text: str, **kwargs: Any) -> TurnStream:
         """Start a turn. Keywords are :class:`TurnStream`'s.
 
+        ``attachments`` is a sequence of the protocol's ``MessageAttachment`` objects
+        (``resource``, ``embeddedResource``, ``simple``, ``annotations``, ``chat``), sent as
+        the message's attachments; :func:`ahp_client.embedded_resource_attachment` builds an
+        inline one from bytes.
+
         ``output_schema`` (an ahp-py extension) is a JSON Schema the host
         should make the agent's result conform to; the validated value comes
         back as ``TurnCompleted.structured``. A stock host ignores it.
@@ -1838,10 +1848,12 @@ class TurnStream:
         output_schema: Mapping[str, Any] | None = None,
         meta: Mapping[str, Any] | None = None,
         run_id: str | None = None,
+        attachments: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         self._client = client
         self._chat = chat
         self._text = text
+        self._attachments = attachments
         self._output_schema = output_schema
         self._meta = meta
         self._run_id = run_id
@@ -1946,6 +1958,7 @@ class TurnStream:
                 self._turn_id,
                 text=self._text,
                 model=self._model,
+                attachments=self._attachments,
                 meta=extra if extra else None,
             ),
         )

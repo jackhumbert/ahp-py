@@ -106,7 +106,7 @@ def test_with_capabilities_content_is_embedded(tmp_path: Path) -> None:
     }
     assert (big["type"], big["size"]) == ("resource_link", MAX_EMBED + 1)
     assert binary["type"] == "resource_link"
-    assert image == {"type": "image", "data": _b64(b"x"), "mimeType": "image/png"}
+    assert image == {"type": "image", "data": _b64(b"x"), "mimeType": "image/png", "uri": "shot"}
     assert plain["resource"] == {"uri": "attachment:a.txt", "mimeType": "text/plain", "text": "hi"}
     assert pdf["resource"]["blob"] == _b64(b"\xff")
 
@@ -250,6 +250,48 @@ async def test_the_agent_receives_them(tmp_path: Path) -> None:
     assert [b["type"] for b in sent["prompt"]] == ["text", "resource", "resource"]
 
 
+async def _prompt_blocks(tmp_path: Path, caps: bool, *attachments: dict[str, Any]) -> list[Any]:
+    log = tmp_path / "agent.log"
+    env = {"FAKE_ACP_LOG": str(log), **({"FAKE_ACP_PROMPT_CAPS": "1"} if caps else {})}
+    session = await AcpProvider(tmp_path, AgentSpec(FAKE_AGENT, env=env)).create_session(
+        context(tmp_path)
+    )
+    try:
+        await session.send_user_message(_message(*attachments), RecordingSink())
+    finally:
+        await session.aclose()
+    (sent,) = [
+        json.loads(line)["params"]
+        for line in log.read_text().splitlines()
+        if json.loads(line)["method"] == "session/prompt"
+    ]
+    return sent["prompt"][1:]
+
+
+def _shot(label: str) -> dict[str, Any]:
+    return {
+        "type": "embeddedResource",
+        "label": label,
+        "data": _b64(b"x"),
+        "contentType": "image/png",
+    }
+
+
+async def test_an_agent_gets_a_named_inline_image_with_the_name_as_uri(tmp_path: Path) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    named = await _prompt_blocks(tmp_path / "a", True, _shot("shot.png"))
+    assert named == [
+        {"type": "image", "data": _b64(b"x"), "mimeType": "image/png", "uri": "shot.png"}
+    ]
+    plain = await _prompt_blocks(tmp_path / "b", True, _shot(""))
+    assert plain == [{"type": "image", "data": _b64(b"x"), "mimeType": "image/png"}]
+
+
+async def test_an_agent_without_image_support_gets_the_fallback(tmp_path: Path) -> None:
+    assert await _prompt_blocks(tmp_path, False, _shot("shot.png")) == []
+
+
 # -- createSession.fork ------------------------------------------------------------------
 
 
@@ -314,3 +356,38 @@ async def test_a_forked_session_continues_the_conversation(
         ]
         assert prompt[0] == {"type": "text", "text": "whoami"}
         assert "**User:** what is 2+2?" in prompt[1]["text"]
+
+
+def test_a_named_inline_image_carries_its_name_as_the_uri() -> None:
+    builder = PromptBuilder(Roots.single(Path(".")), {"image": True})
+    named = {
+        "type": "embeddedResource",
+        "label": "shot.png",
+        "data": _b64(b"x"),
+        "contentType": "image/png",
+    }
+    unnamed = {**named, "label": ""}
+    assert builder.blocks(_message(named))[1] == {
+        "type": "image",
+        "data": _b64(b"x"),
+        "mimeType": "image/png",
+        "uri": "shot.png",
+    }
+    assert builder.blocks(_message(unnamed))[1] == {
+        "type": "image",
+        "data": _b64(b"x"),
+        "mimeType": "image/png",
+    }
+
+
+def test_a_named_inline_image_for_an_agent_without_the_capability_falls_back() -> None:
+    builder = PromptBuilder(Roots.single(Path(".")), {"embeddedContext": True})
+    blocks = builder.blocks(_message({**_shot("shot.png"), "data": _b64(b"\x89\xff")}))
+    assert blocks[1] == {
+        "type": "resource",
+        "resource": {
+            "uri": "attachment:shot.png",
+            "mimeType": "image/png",
+            "blob": _b64(b"\x89\xff"),
+        },
+    }
