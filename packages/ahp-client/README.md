@@ -114,6 +114,27 @@ replacing the content with a `[redacted]` marker, and the event stream yields
 action: the client sees the redacted state on its next snapshot (resubscribe or
 reconnect), and until then still shows what it already had.
 
+### Model responses (`ext-model-responses`)
+
+One-off model calls outside any chat. `create_model_response` returns a handle you
+can iterate, await, or both; leaving early sends `unsubscribe`, which cancels the call.
+
+```python
+async with await client.create_model_response(
+    provider="echo",
+    model="echo-1",
+    messages=[{"role": "user", "parts": [{"kind": "text", "text": "hi"}]}],
+) as response:
+    async for state in response:  # latest-wins reduced states
+        print(state["parts"])
+    final = await response.result()  # ModelResponseFailed if the call failed
+```
+
+A host without the extension answers `MethodNotFound`. For a model picker use
+`client.model_response_models()`, which skips models marked `x-isHidden` (pass
+`include_hidden=True` to see them); `client.utility_model(provider)` returns the
+agent's recommended `x-utilityModel`.
+
 ### Terminals
 
 A terminal is the one channel whose state is *contested*: the claim decides who

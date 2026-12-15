@@ -2,7 +2,7 @@
 
 Regenerate with `python scripts/generate_tables.py`.
 
-Source: main (18ff150af9ebb42cfa803d6df2ac948970436527)
+Source: main (47e5e83367002182b13cbd5acb6587790edda77a)
 """
 
 from __future__ import annotations

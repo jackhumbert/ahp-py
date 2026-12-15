@@ -129,6 +129,10 @@ class Sequencer:
         self._states: dict[str, Any] = {}
         #: channel URI -> reducer name, recorded when the channel is created.
         self._reducers: dict[str, str] = {}
+        #: Channel -> reducer function, for a channel whose reducer is not in
+        #: `REDUCERS` (`register_private_channel`). Such a channel keeps no
+        #: replay log.
+        self._private_reducers: dict[str, Callable[[Any, Mapping[str, Any]], Any]] = {}
         #: Per channel, so a chatty one cannot evict a quiet one's history.
         self._replay_limit = replay_limit
         self._log: dict[str, deque[dict[str, Any]]] = {}
@@ -208,6 +212,29 @@ class Sequencer:
             self._states[uri] = initial_state
             self._reducers[uri] = reducer
 
+    async def register_private_channel(
+        self,
+        uri: str,
+        initial_state: Any,
+        reducer: Callable[[Any, Mapping[str, Any]], Any],
+        *,
+        name: str,
+    ) -> None:
+        """Create a channel bound to a reducer that is not in `REDUCERS`.
+
+        For an extension's channel (`ext-model-responses`) that a peer binds to
+        the channel it created, never by URI scheme. The channel keeps **no
+        replay log** -- an extension may promise to keep nothing once it is
+        released -- and the caller must keep it out of `reconnect`. *name* is
+        what :meth:`reducer_of` reports.
+        """
+        async with self._lock:
+            if uri in self._states:
+                raise ValueError(f"channel already registered: {uri!r}")
+            self._states[uri] = initial_state
+            self._reducers[uri] = name
+            self._private_reducers[uri] = reducer
+
     def set_view(self, uri: str, view: ChannelView) -> None:
         """Filter what each subscriber of *uri* is sent, replayed and snapshotted."""
         self._views[uri] = view
@@ -237,6 +264,7 @@ class Sequencer:
         async with self._lock:
             self._states.pop(uri, None)
             self._reducers.pop(uri, None)
+            self._private_reducers.pop(uri, None)
             self._subscribers.pop(uri, None)
             self._log.pop(uri, None)
             self._evicted_through.pop(uri, None)
@@ -301,7 +329,8 @@ class Sequencer:
                 reducer_name = self._reducers.get(channel)
                 if reducer_name is not None:
                     try:
-                        next_state = REDUCERS[reducer_name](next_state, action)
+                        reduce = self._private_reducers.get(channel) or REDUCERS[reducer_name]
+                        next_state = reduce(next_state, action)
                     except Exception as exc:
                         _log.exception("reducer failed on %s", channel)
                         rejection_reason = f"reducer error: {type(exc).__name__}: {exc}"
@@ -397,6 +426,8 @@ class Sequencer:
         would let `replay` claim a client is up to date across a hole. So the
         eviction is watched for and its sequence number kept.
         """
+        if channel in self._private_reducers:
+            return
         entries = self._log.get(channel)
         if entries is None:
             entries = self._log[channel] = deque(maxlen=self._replay_limit)

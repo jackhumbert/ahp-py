@@ -11,7 +11,7 @@ UPSTREAM_REPO="https://github.com/microsoft/agent-host-protocol.git"
 # commit below; a branch moves, so the commit must merely be on it. Either way
 # the archive is taken from the COMMIT, never the ref.
 SPEC_REF="main"
-SPEC_COMMIT="18ff150af9ebb42cfa803d6df2ac948970436527"
+SPEC_COMMIT="47e5e83367002182b13cbd5acb6587790edda77a"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKOUT="$ROOT/.research/agent-host-protocol"
@@ -60,6 +60,7 @@ git -C "$CHECKOUT" archive "$SPEC_COMMIT" \
   types/channels-tcp/commands.ts \
   types/channels-search/commands.ts \
   types/channels-session/state.ts \
+  types/extensions/ext-model-responses \
   schema \
   | tar -x -C "$DEST"
 
@@ -83,6 +84,11 @@ for ch in root session chat terminal changeset resource-watch automation tcp sea
   mv "$DEST/types/channels-$ch/commands.ts" "$DEST/ts/commands-$ch.ts"
 done
 mv "$DEST/types/channels-session/state.ts"  "$DEST/ts/session-state.ts"
+# Upstream's own repo-hosted extension (docs/specification/extensions.md): outside the
+# JSON Schemas and generated clients, so only the TypeScript sources are vendored. It keeps
+# its directory because its file names (state.ts, actions.ts, ...) collide with the core ones.
+mkdir -p "$DEST/ts/extensions"
+mv "$DEST/types/extensions/ext-model-responses" "$DEST/ts/extensions/ext-model-responses"
 rm -rf "$DEST/types"
 
 cat > "$DEST/PIN.json" <<EOF
@@ -90,7 +96,7 @@ cat > "$DEST/PIN.json" <<EOF
   "upstream": "microsoft/agent-host-protocol",
   "specRef": "$SPEC_REF",
   "specCommit": "$SPEC_COMMIT",
-  "vendored": ["test-cases/reducers", "test-cases/round-trips", "test-cases/version-negotiation.json", "schema", "ts"]
+  "vendored": ["test-cases/reducers", "test-cases/round-trips", "test-cases/version-negotiation.json", "schema", "ts", "ts/extensions/ext-model-responses"]
 }
 EOF
 

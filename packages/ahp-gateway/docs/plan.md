@@ -221,6 +221,13 @@ sees it, while one between two sessions on the chat's own node is relayed. A
 `createChat`'s client-chosen `chat` URI is claimed for its session's node
 before the request goes out, as a new session's is.
 
+`x-createModelResponse` (`ext-model-responses`) is forwarded the same way: its
+client-chosen `channel` is claimed for the node that takes the command, so the
+`subscribe` pipelined behind it routes there. Each surface connection dials its
+own link to every node, so the node's creator-only rule for an `x-model-response:`
+channel is a rule about one surface, not about the gateway; no sharing grant
+reaches it, as it is not a session.
+
 `createChat`, `disposeChat`, `moveChat`, `invokeChangesetOperation` and every
 client action (`chat/turnResume`, `chat/toolCallConfirmed` with its
 `selectedOptionId`, `reasonMessage` and `userSuggestion`) route generically by

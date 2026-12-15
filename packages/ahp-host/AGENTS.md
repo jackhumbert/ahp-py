@@ -199,12 +199,17 @@ host code calls the reducers and reviews touch both sides of that line.
     does not have, `ProviderNotFound` for an agent that does not exist. No
     invented error codes. (This invariant used to mandate `MethodNotFound` for
     unimplemented commands and a README list of them; both the refusal style
-    and the list are retired.)
+    and the list are retired.) One exception: `x-createModelResponse`, the
+    upstream `ext-model-responses` extension command, answers `-32601` when no
+    provider implements `RunsModelResponses`, because the extension mandates it.
 15. **Never route on a channel URI's scheme.** Session and chat URIs are
     client-chosen and opaque: VS Code uses `<provider>:/<uuid>` for sessions and
     `ahp-chat://<chatId>/<base64 session uri>` for chats. The reducer is bound
     when the channel is registered. Routing on the scheme applies *no* reducer,
     which freezes host state silently while it keeps broadcasting actions.
+    One exception: a subscribe to an unreserved `x-model-response:` URI waits
+    for its pipelined `x-createModelResponse` (`core/model_responses.py`); the
+    extension fixes that scheme, and the reducer is still bound on reservation.
 16. **`reconnect` is a valid FIRST request.** It re-establishes a dropped
     connection, so there is no prior `initialize` on that transport. VS Code
     opens with it and does not fall back if refused — it retries forever.

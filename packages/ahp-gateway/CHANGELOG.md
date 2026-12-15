@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `x-createModelResponse` (`ext-model-responses`) is routed
+
+- The command and its private `x-model-response:` channel pass through like any other command and channel. The client-chosen `channel` is claimed for the node that takes the command, so the pipelined `subscribe` routes there on a fleet. Every surface dials its own link to a node, so the node's "only the creating connection" rule keeps the channel private to the creating surface; a test proves a second surface can neither subscribe to it nor take its URI.
+
 ### Changed — orchestrator sessions are owned
 
 - An orchestrator session and the sessions it started are now refused to every principal but the one who started them, as flow runs already were. Before, any principal admitted to the node could read or drive them.

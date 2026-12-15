@@ -59,6 +59,11 @@ from ahp_client.api.events import (
     event_for,
     is_modelled,
 )
+from ahp_client.api.model_responses import (
+    ModelResponse,
+    ModelResponseCancelled,
+    ModelResponseFailed,
+)
 from ahp_client.api.terminals import (
     UNREADABLE_CLAIM,
     ClientClaim,
@@ -109,6 +114,9 @@ __all__ = [
     "FileSide",
     "InputRequested",
     "MessageRedacted",
+    "ModelResponse",
+    "ModelResponseCancelled",
+    "ModelResponseFailed",
     "PartRedacted",
     "Reasoning",
     "Reconnected",

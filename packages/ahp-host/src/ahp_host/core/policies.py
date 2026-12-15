@@ -524,6 +524,10 @@ class OwnedSessionPolicy:
     def may_create_session(self, info: ConnectionInfo, params: Mapping[str, Any]) -> bool:
         return self.principal_of(info) is not None
 
+    def may_create_model_response(self, info: ConnectionInfo, params: Mapping[str, Any]) -> bool:
+        """A model call runs any prompt with the host's credentials, so it needs an identity."""
+        return self.principal_of(info) is not None
+
     def may_access_resource(self, info: ConnectionInfo, operation: str, uri: str) -> bool:
         return self.allow_resources and operation != "write"
 

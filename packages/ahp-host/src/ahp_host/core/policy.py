@@ -117,6 +117,13 @@ class Policy(Protocol):
     ``principal_of`` and no such hook grants a run no folder at all (fail
     closed); one without ``principal_of`` keeps what was checked at save time.
     A raise refuses.
+
+    And OPTIONAL: ``may_create_model_response(info: ConnectionInfo, params:
+    Mapping[str, Any]) -> bool``, asked before `x-createModelResponse`
+    (``ext-model-responses``) is accepted; ``False`` (or a raise) answers
+    ``PermissionDenied``. A model call runs any prompt with the host's
+    credentials outside any session, so a deployment that limits a peer to
+    particular sessions should refuse it here. Absent, every admitted peer may.
     """
 
     def authorize_connection(self, info: ConnectionInfo) -> bool:

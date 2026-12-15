@@ -833,6 +833,36 @@ there is an active turn it is silently dropped and the chat status returns to
 `idle`" — so your `cancel` is called as usual (`cancel_chat`, if you are
 `CancelsChats`).
 
+## One-off model calls (no session)
+
+`x-createModelResponse` (upstream's `ext-model-responses`) is a stateless model call that
+belongs to no session or chat. A provider serves it by implementing `RunsModelResponses` on
+the **provider** and marking the models that can answer with `_meta["x-modelResponses"]`:
+
+```python
+from ahp_host.provider import EchoProvider, ModelResponseRequest, ModelResponseSink
+
+
+class Shouter(EchoProvider):
+    async def run_model_response(
+        self, request: ModelResponseRequest, sink: ModelResponseSink
+    ) -> None:
+        text = request.messages[-1]["parts"][0]["text"]
+        await sink.part({"kind": "markdown", "id": "answer", "content": ""})
+        await sink.text_delta("answer", text.upper())
+        await sink.complete("endTurn", usage={"inputTokens": 1, "outputTokens": 1})
+```
+
+The host calls it once the client has subscribed to the response's channel. Add every part
+before you stream into it, finish with `sink.complete(...)` or `sink.fail(ErrorInfo)`, and let
+`asyncio.CancelledError` propagate: the client unsubscribing, or its connection closing, is
+cancellation. An exception you raise fails the response with a generic error (the text stays in
+the host's log). Tool calls are returned to the client as `toolCall` parts, never run; a call to
+a tool the request did not offer fails the response with `invalidToolCall`. To refuse before the
+command is accepted (a `toolMode` of `required` you cannot enforce, a missing credential), define
+`async def validate_model_response(self, request)` and raise `ahp_protocol.errors.AhpError`.
+A provider without `RunsModelResponses` never advertises `x-modelResponses`: the host strips it.
+
 ## What the host does not do for you
 
 - **It does not call a model.** There is no model in this library. `AgentInfo.models`

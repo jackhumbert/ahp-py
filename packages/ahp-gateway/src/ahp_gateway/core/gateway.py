@@ -66,6 +66,7 @@ from ahp_protocol.errors import (
     unsupported_protocol_version,
 )
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
+from ahp_protocol.ext.model_responses import CREATE_MODEL_RESPONSE_METHOD
 from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SESSION_SHARING_CAPABILITY
 
 import ahp_gateway
@@ -510,6 +511,12 @@ class _SurfaceConnection:
             # Client-chosen, like a new session's URI: claimed before the
             # request, so it routes before any payload has named it.
             self.owners.claim(node_id, {params["chat"]})
+        if method == CREATE_MODEL_RESPONSE_METHOD and isinstance(params.get("channel"), str):
+            # ext-model-responses: the channel is client-chosen and private to this
+            # surface's own link to the node (every surface dials its own), so the node
+            # enforces "creator only"; the claim makes the pipelined `subscribe` that
+            # follows route to the same node on a fleet.
+            self.owners.claim(node_id, {params["channel"]})
         if method == "moveChat":
             self._check_move(node_id, params)
         return await self._call(node_id, method, params)

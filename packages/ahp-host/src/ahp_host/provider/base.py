@@ -62,6 +62,8 @@ __all__ = [
     "InputRequest",
     "ManagesMcpServers",
     "ModelInfo",
+    "ModelResponseRequest",
+    "ModelResponseSink",
     "ModelSelection",
     "OpensSessions",
     "ProviderTerminal",
@@ -75,6 +77,7 @@ __all__ = [
     "ResumesTurns",
     "ReturnsStructuredOutput",
     "RunCredential",
+    "RunsModelResponses",
     "SessionDescription",
     "SessionDirectory",
     "SessionPublisher",
@@ -2181,3 +2184,114 @@ class ResumableAgentProvider(AgentProvider, Protocol):
     async def resume_session(self, context: AgentSessionContext) -> AgentSession: ...
 
     async def resume_state_of(self, session: AgentSession) -> Mapping[str, Any] | None: ...
+
+
+@dataclass(frozen=True)
+class ModelResponseRequest:
+    """One `x-createModelResponse` call, as a provider receives it.
+
+    Validated by the host (`ahp_protocol.ext.model_responses.validate_create_params`)
+    before the provider sees it, and the model is one the provider advertised
+    with ``_meta['x-modelResponses']``. Everything is the client's: the host adds
+    no system prompt, tools or context of its own.
+    """
+
+    provider: str
+    channel: str
+    #: The `ModelSelection` wire dict: ``id`` and optional ``config``.
+    model: Mapping[str, Any]
+    #: `ModelMessage` wire dicts, system first, ending in a user message.
+    messages: Sequence[Mapping[str, Any]]
+    #: `ToolDefinition` wire dicts. The provider never runs them: a call goes back
+    #: to the client as a ``toolCall`` part.
+    tools: Sequence[Mapping[str, Any]] = ()
+    #: ``auto`` | ``required`` | ``none``.
+    tool_mode: str = "auto"
+    #: A hint; ``None`` when the client sent none.
+    max_output_tokens: int | None = None
+    #: What the client asserted about itself (unverified), as the wire dict.
+    requester: Mapping[str, Any] | None = None
+    #: The connection's principal (the policy's optional ``principal_of``).
+    principal: str | None = None
+
+
+@runtime_checkable
+class ModelResponseSink(Protocol):
+    """Where a provider writes one model response.
+
+    Each call becomes an ``x-modelResponse/*`` action on the response's channel.
+    After :meth:`complete` or :meth:`fail`, and once the client has unsubscribed,
+    every call is a silent no-op, so a provider need not track either. A provider
+    adds a part before it streams into it, and part ids are unique within the
+    response (a reused id raises ``ValueError``).
+    """
+
+    async def part(self, part: Mapping[str, Any]) -> None:
+        """Add a ``markdown`` (``id``, ``content``), ``reasoning`` or ``toolCall`` part.
+
+        A ``toolCall`` is added whole, once its ``input`` is complete, and must
+        name a tool of the request; otherwise the host fails the response with
+        ``invalidToolCall``.
+        """
+        ...
+
+    async def text_delta(self, part_id: str, content: str) -> None:
+        """Append to the markdown part *part_id*."""
+        ...
+
+    async def reasoning_delta(
+        self,
+        part_id: str,
+        content: str,
+        *,
+        started_at: str | None = None,
+        duration: int | None = None,
+    ) -> None:
+        """Append to the reasoning part *part_id*."""
+        ...
+
+    async def complete(
+        self,
+        reason: str = "endTurn",
+        *,
+        usage: Mapping[str, Any] | None = None,
+        continuation: str | None = None,
+    ) -> None:
+        """Finish; *reason* is a `ModelStopReason` (``endTurn``, ``toolCalls``, ...)."""
+        ...
+
+    async def fail(self, error: Mapping[str, Any]) -> None:
+        """Finish with an ``ErrorInfo`` (``errorType``, ``message``, optional ``errorCode``)."""
+        ...
+
+
+@runtime_checkable
+class RunsModelResponses(Protocol):
+    """An agent that serves one-off model calls outside any chat (``ext-model-responses``).
+
+    Agent level: there is no session. A provider that implements this may mark
+    models with ``ModelInfo.meta['x-modelResponses'] = {}`` (and hide one with
+    ``'x-isHidden': True``, or recommend a utility model with
+    ``AgentInfo.meta['x-utilityModel']``); the host removes
+    ``x-modelResponses`` from the models of a provider that does not, and
+    answers ``x-createModelResponse`` with ``MethodNotFound`` when no provider
+    does.
+
+    ``run_model_response`` is called once the creating connection has subscribed.
+    It streams through *sink*, and finishes with ``sink.complete`` or
+    ``sink.fail``. Cancellation (the client unsubscribed or the connection
+    closed) is ``asyncio.CancelledError`` raised into it: let it propagate. An
+    exception the provider raises fails the response with a generic
+    ``ErrorInfo``; its text never reaches the wire.
+
+    Optionally a provider also defines ``async def validate_model_response(self,
+    request: ModelResponseRequest) -> None``, which the host awaits before it
+    accepts the command. It raises ``ahp_protocol.errors.AhpError`` to refuse
+    with a direct error: ``invalid_params`` for a ``toolMode`` of ``required``
+    it cannot enforce or an input it cannot pass on, ``AuthRequired``,
+    ``ModelSourceUnavailable`` or ``PermissionDenied``.
+    """
+
+    async def run_model_response(
+        self, request: ModelResponseRequest, sink: ModelResponseSink
+    ) -> None: ...

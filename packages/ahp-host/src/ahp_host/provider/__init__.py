@@ -10,6 +10,8 @@ from ahp_host.provider.base import (
     AgentSessionContext,
     GatesSteering,
     HostTool,
+    ModelResponseRequest,
+    ModelResponseSink,
     ObservesChatState,
     ObservesSessionState,
     OriginTurn,
@@ -22,6 +24,7 @@ from ahp_host.provider.base import (
     ResumesOnRestore,
     ReturnsStructuredOutput,
     RunCredential,
+    RunsModelResponses,
     TurnSink,
     UserMessage,
 )
@@ -38,6 +41,8 @@ __all__ = [
     "EchoSession",
     "GatesSteering",
     "HostTool",
+    "ModelResponseRequest",
+    "ModelResponseSink",
     "ObservesChatState",
     "ObservesSessionState",
     "OperationContext",
@@ -51,6 +56,7 @@ __all__ = [
     "ResumesOnRestore",
     "ReturnsStructuredOutput",
     "RunCredential",
+    "RunsModelResponses",
     "TurnSink",
     "UserMessage",
 ]

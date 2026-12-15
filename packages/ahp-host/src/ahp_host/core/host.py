@@ -31,6 +31,13 @@ from ahp_protocol import errors
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI, canonical_channel
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
 from ahp_protocol.ext.delegation import ORIGIN_META_KEY, parse_delegation
+from ahp_protocol.ext.model_responses import (
+    CREATE_MODEL_RESPONSE_METHOD,
+    MODEL_RESPONSES_META_KEY,
+    is_model_response_uri,
+    supports_model_responses,
+    validate_create_params,
+)
 from ahp_protocol.ext.operation import operation_params
 from ahp_protocol.ext.redaction import (
     REDACTABLE_PART_KINDS,
@@ -115,6 +122,7 @@ from ahp_host.core.chat_config import (
 )
 from ahp_host.core.config import RootConfig, type_matches
 from ahp_host.core.connection import DEFAULT_OUTBOX_LIMIT, Connection
+from ahp_host.core.model_responses import ModelResponses
 from ahp_host.core.outbound import OutboundRequests
 from ahp_host.core.pending import PendingRequests, RequestOutcome
 from ahp_host.core.plugin_copies import (
@@ -199,6 +207,7 @@ from ahp_host.provider.base import (
     HandlesCustomizations,
     HostsChats,
     ManagesMcpServers,
+    ModelResponseRequest,
     OpensSessions,
     OriginTurn,
     ProviderChat,
@@ -210,6 +219,7 @@ from ahp_host.provider.base import (
     ResumesOnRestore,
     ResumesTurns,
     RunCredential,
+    RunsModelResponses,
     SessionPublisher,
     SteersTurns,
     TransfersChats,
@@ -2253,6 +2263,9 @@ class Host:
         #: registry, so elicitation, tool confirmation and auth step-up cannot
         #: each grow their own lifetime and cancellation rules.
         self.pending = PendingRequests()
+        #: `x-createModelResponse` (`ext-model-responses`): one private,
+        #: unpersisted channel per call. See `core/model_responses.py`.
+        self._model_responses = ModelResponses(self.sequencer)
         #: Requests the HOST initiates. `resource*` is symmetrical -- "MAY be
         #: sent in either direction" -- and a client publishes plugin URIs that
         #: only the client can read.
@@ -3060,10 +3073,31 @@ class Host:
                 return self._provider_of_chat(session, channel)
         return self._provider_of(session) if session is not None else self.provider
 
+    @staticmethod
+    def _agent_wire(provider: AgentProvider) -> dict[str, Any]:
+        """`provider.agent` on the wire, minus what the provider cannot honour.
+
+        A model advertises ``x-modelResponses`` only when its provider
+        implements `RunsModelResponses`: a client that sees the key sends
+        `x-createModelResponse`, and a provider that cannot serve it would
+        leave that call unanswered.
+        """
+        wire = provider.agent.to_wire()
+        if not isinstance(provider, RunsModelResponses):
+            for model in wire["models"]:
+                meta = model.get("_meta")
+                if isinstance(meta, Mapping) and MODEL_RESPONSES_META_KEY in meta:
+                    model["_meta"] = {
+                        k: v for k, v in meta.items() if k != MODEL_RESPONSES_META_KEY
+                    }
+                    if not model["_meta"]:
+                        del model["_meta"]
+        return wire
+
     async def _ensure_root(self) -> None:
         if not self._root_ready:
             root_state: dict[str, Any] = {
-                "agents": [each.agent.to_wire() for each in self.providers.values()],
+                "agents": [self._agent_wire(each) for each in self.providers.values()],
                 "activeSessions": 0,
             }
             if self.root_config is not None:
@@ -3139,7 +3173,7 @@ class Host:
                     info.provider,
                 )
                 return False
-            agents.append(info.to_wire())
+            agents.append(self._agent_wire(each))
         state = self.sequencer.state_of(ROOT_URI)
         published = state.get("agents") if isinstance(state, Mapping) else None
         if json.dumps(published, sort_keys=True) == json.dumps(agents, sort_keys=True):
@@ -3229,6 +3263,7 @@ class Host:
             for task in list(pending):
                 task.cancel()
             await self.sequencer.unsubscribe_all(connection)
+            await self._model_responses.release_connection(connection)
             await self._release_watches(connection)
             self._connections.discard(connection)
             if connection.overflowed:
@@ -3344,6 +3379,11 @@ class Host:
             return await self._fetch_automation_runs(connection, params)
         if method == "validateAutomation":
             return self._validate_automation(connection, params)
+        if method == CREATE_MODEL_RESPONSE_METHOD:
+            # An extension command, not a core one: a host with no provider that
+            # implements `RunsModelResponses` does not have the extension, and
+            # `MethodNotFound` is how the extension's spec says to decline it.
+            return await self._create_model_response(connection, params)
         if method == SHARE_SESSION_METHOD and self._sharing is not None:
             return self._share_session(connection, params)
         if method == SESSION_GRANTS_METHOD and self._sharing is not None:
@@ -3358,7 +3398,16 @@ class Host:
         if method == "unsubscribe":
             channel = params.get("channel")
             if isinstance(channel, str):
-                await self.sequencer.unsubscribe(connection, canonical_channel(channel))
+                channel = canonical_channel(channel)
+                if is_model_response_uri(channel) and not self._model_responses.knows(channel):
+                    # Notifications run inline and requests as tasks, so an
+                    # `unsubscribe` pipelined behind its `x-createModelResponse`
+                    # can get here first. One turn of the loop lets the command's
+                    # task (queued earlier) reserve the URI, which is what the
+                    # spec's "in order against that reservation" needs.
+                    await asyncio.sleep(0)
+                await self._model_responses.release(channel, connection)
+                await self.sequencer.unsubscribe(connection, channel)
         elif method == "dispatchAction":
             await self._dispatch_action(connection, params)
         # Unknown notifications are ignored, per the additive-change guarantee.
@@ -3486,12 +3535,103 @@ class Host:
             result["_meta"][AUTONOMOUS_AUTOMATIONS_META_KEY] = True
         return result
 
+    def _runs_model_responses(self) -> bool:
+        return any(isinstance(each, RunsModelResponses) for each in self.providers.values())
+
+    async def _create_model_response(
+        self, connection: Connection, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """`x-createModelResponse`: validate, reserve the channel, return `{}`.
+
+        Everything up to the reservation is synchronous (no `await`), so two
+        pipelined requests on a connection are admitted in the order they
+        arrived. The model call itself starts when the creator subscribes.
+        """
+        if not self._runs_model_responses():
+            raise errors.method_not_found(CREATE_MODEL_RESPONSE_METHOD)
+        channel = params.get("channel")
+        if not isinstance(channel, str) or not channel:
+            raise errors.invalid_params("channel must be a non-empty string")
+        channel = canonical_channel(channel)
+        if not is_model_response_uri(channel):
+            raise errors.invalid_params("channel must be an x-model-response: URI")
+        response = self._model_responses.reserve(connection, channel)
+        try:
+            request = self._model_response_request(connection, channel, params)
+            provider = self.providers[request.provider]
+            assert isinstance(provider, RunsModelResponses)
+        except errors.AhpError as exc:
+            self._model_responses.fail_reservation(response, exc)
+            raise
+        await self._model_responses.open(response, provider, request)
+        return {}
+
+    def _model_response_request(
+        self, connection: Connection, channel: str, params: Mapping[str, Any]
+    ) -> ModelResponseRequest:
+        problems = validate_create_params(params)
+        if problems:
+            raise errors.invalid_params("; ".join(problems))
+        provider_id = params["provider"]
+        provider = self.providers.get(provider_id)
+        if provider is None:
+            raise errors.provider_not_found(provider_id)
+        model_id = params["model"]["id"]
+        model = next(
+            (m for m in self._agent_wire(provider)["models"] if m.get("id") == model_id), None
+        )
+        if model is None or not supports_model_responses(model):
+            raise errors.invalid_params(f"model {model_id!r} does not support model responses")
+        if not isinstance(provider, RunsModelResponses):  # pragma: no cover - _agent_wire strips
+            raise errors.invalid_params(f"model {model_id!r} does not support model responses")
+        verdict: Any = True
+        hook = getattr(self.policy, "may_create_model_response", None)
+        if callable(hook):
+            try:
+                verdict = hook(connection.info, params)
+            except Exception:
+                _log.warning("policy.may_create_model_response failed; refusing", exc_info=True)
+                verdict = False
+        if model.get("policyState") == "disabled" or not verdict:
+            self._audit("model_response.refused", connection, channel=channel, allowed=False)
+            raise errors.AhpError(
+                -32009,
+                policy_mod.reason_or(verdict, "Not permitted to create a model response"),
+            )
+        if model.get("supportsVision") is not True and any(
+            isinstance(part, Mapping)
+            and part.get("kind") == "data"
+            and str(part.get("contentType", "")).startswith("image/")
+            for message in params["messages"]
+            for part in message.get("parts", [])
+        ):
+            raise errors.invalid_params(f"model {model_id!r} does not accept images")
+        requester = params.get("requester")
+        return ModelResponseRequest(
+            provider=provider_id,
+            channel=channel,
+            model=dict(params["model"]),
+            messages=list(params["messages"]),
+            tools=list(params.get("tools") or ()),
+            tool_mode=params.get("toolMode", "auto"),
+            max_output_tokens=params.get("maxOutputTokens"),
+            requester=dict(requester) if isinstance(requester, Mapping) else None,
+            principal=self._principal_of(connection),
+        )
+
     async def _subscribe(self, connection: Connection, params: Mapping[str, Any]) -> dict[str, Any]:
         channel = params.get("channel")
         if not isinstance(channel, str):
             raise errors.invalid_params("channel is required")
         requested = channel
         channel = canonical_channel(channel)
+        if self._model_responses.knows(channel) or (
+            is_model_response_uri(channel) and self._runs_model_responses()
+        ):
+            # Private to its creator: ownership, not `may_see_channel`, decides.
+            # An unreserved URI waits briefly for the command that names it.
+            own = await self._model_responses.subscribe(connection, channel)
+            return {"snapshot": {**own, "resource": requested}}
         if not self._may_observe(connection, channel):
             raise errors.AhpError(-32009, f"Not permitted to observe {requested}")
         snapshot = await self.sequencer.subscribe(connection, channel)
@@ -8945,7 +9085,13 @@ class Host:
             for uri in reversed(params.get("subscriptions") or [])
             if isinstance(uri, str)
         }
-        allowed = [uri for uri in requested if self._may_observe(connection, uri)]
+        # A model response is bound to the connection that made it and does not
+        # survive it, so it is never resumed: it comes back as `missing`.
+        allowed = [
+            uri
+            for uri in requested
+            if not self._model_responses.knows(uri) and self._may_observe(connection, uri)
+        ]
         # Refused channels are NOT silently dropped. `missing` is documented as
         # "subscriptions that cannot be resumed -- disposed sessions, or
         # resources the client may no longer observe", and a client uses it to
@@ -11985,6 +12131,7 @@ class Host:
         return sessions
 
     async def aclose(self) -> None:
+        await self._model_responses.aclose()
         for session in self._sessions.values():
             if session.interrupted:
                 # Only what is STILL running: a turn that finished between the

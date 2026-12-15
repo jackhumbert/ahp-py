@@ -18,8 +18,8 @@ suite, so a dependency bump that moves the spec under it fails loudly.
 |---|---|
 | Upstream | [`microsoft/agent-host-protocol`](https://github.com/microsoft/agent-host-protocol) (MIT) |
 | Spec ref | `main` — past `spec/v1.1.0`; upstream's tree declares `1.2.0`, unreleased |
-| Spec commit | `18ff150af9ebb42cfa803d6df2ac948970436527` |
-| Conformance corpus vendored from | `main` @ `18ff150a` → `types/test-cases/` |
+| Spec commit | `47e5e83367002182b13cbd5acb6587790edda77a` |
+| Conformance corpus vendored from | `main` @ `47e5e833` (corpus unchanged since `18ff150a`) → `types/test-cases/` |
 | `UPSTREAM_PROTOCOL_VERSION` | `1.2.0` — upstream's development version at that commit |
 | `UPSTREAM_SUPPORTED_PROTOCOL_VERSIONS` | `1.2.0, 1.1.0, 1.0.0, 0.9.0` — what *upstream* declares; led by its development version since #771 |
 | `DEFAULT_SUPPORTED_VERSIONS` | `1.2.0, 1.1.0, 1.0.0, 0.9.0` — what a peer built on this pin can honestly speak |
@@ -65,6 +65,12 @@ two gained one branch each by `18ff150a`). The automations work in
 For the record, as of **2026-12-10**: `spec/v1.1.0` is still the newest spec tag,
 and the pinned commit is upstream `main`'s head (2026-12-10), 45 first-parent
 commits past it. The change notes since the tag are in `docs/.changes/`.
+
+The `main` @ `18ff150a` → `main` @ `47e5e833` absorb: `types/` and `schema/` differ only by
+the new repo-hosted extension `types/extensions/ext-model-responses` (seven added files). No core
+file, fixture or schema changed, so the tables regenerate byte-identically apart from the commit
+in the `_generated.py` header. The extension is vendored under `vendor/upstream/ts/extensions/` and
+ported by `ahp_protocol.ext.model_responses`.
 
 The `main` @ `22202f65` → `main` @ `18ff150a` absorb (2026-12-10). Seven
 first-parent commits; three touch the spec. Two `reducer.ts` files changed
@@ -374,6 +380,7 @@ mapped into the wheel at `ahp_protocol/conformance/_upstream/` by hatch's
 | `schema/*.schema.json` (5 files) | release asset **or** git repository | asset exists, but must match the pinned commit |
 | `ts/` — `registry.ts`, `action-origin.generated.ts`, `actions.ts`, `errors.ts`, `session-state.ts` | git repository only | the codegen inputs for `_generated.py` |
 | `ts/` — `messages.ts`, `commands.ts`, and `commands-{root,session,chat,terminal,changeset,resource-watch,automation,tcp,search}.ts` | git repository only | the command/notification maps and per-channel params the peers' parity and scoping gates read |
+| `ts/extensions/ext-model-responses/` — the extension's seven files (state, actions, commands, reducer, index, its test, README) | git repository only | upstream's own repo-hosted extension (`x-` names, outside the schemas); the source `ahp_protocol.ext.model_responses` is ported from. Kept in its own directory because its file names collide with the core ones; not in the table rows above for that reason |
 
 The conformance corpora exist **only in the git repository**, never as release
 assets. Vendored files are committed and never fetched during a test run; the

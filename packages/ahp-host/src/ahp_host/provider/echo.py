@@ -15,6 +15,11 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
+from ahp_protocol.ext.model_responses import (
+    AGENT_UTILITY_MODEL_META_KEY,
+    MODEL_IS_HIDDEN_META_KEY,
+    MODEL_RESPONSES_META_KEY,
+)
 from ahp_protocol.ext.structured import (
     OUTPUT_SCHEMA_META_KEY,
     STRUCTURED_OUTPUT_TOOL,
@@ -36,6 +41,8 @@ from ahp_host.provider.base import (
     InputQuestion,
     InputRequest,
     ModelInfo,
+    ModelResponseRequest,
+    ModelResponseSink,
     SessionDescription,
     ToolConfirmation,
     TurnSink,
@@ -134,6 +141,28 @@ def _selected(answer: Any) -> str | None:
         return None
     value = answer.get("value")
     return value if isinstance(value, str) else None
+
+
+#: The hidden model `AgentInfo._meta['x-utilityModel']` recommends.
+UTILITY_MODEL_ID: Final = "echo-utility"
+
+
+def _tool_to_call(request: ModelResponseRequest, text: str) -> tuple[str, dict[str, Any]] | None:
+    """Which tool, with what input, the echo model calls for this request (or none)."""
+    names = [str(tool.get("name")) for tool in request.tools]
+    if not names or request.tool_mode == "none":
+        return None
+    if text.startswith("tool:"):
+        head, _, rest = text[len("tool:") :].partition(" ")
+        if head in names:
+            try:
+                arguments = json.loads(rest) if rest.strip() else {}
+            except ValueError:
+                arguments = {}
+            return head, arguments if isinstance(arguments, dict) else {}
+    if request.tool_mode == "required":
+        return names[0], {}
+    return None
 
 
 class EchoSession:
@@ -524,14 +553,81 @@ class EchoProvider:
                     # cannot read an image.
                     supports_vision=False,
                     policy_state="enabled",
+                    # `ext-model-responses`: this model can serve a one-off call.
+                    meta={MODEL_RESPONSES_META_KEY: {}},
+                ),
+                # Hidden from pickers; what `x-utilityModel` points at.
+                ModelInfo(
+                    id=UTILITY_MODEL_ID,
+                    name="Echo utility",
+                    max_prompt_tokens=16_000,
+                    max_output_tokens=512,
+                    supports_vision=False,
+                    policy_state="enabled",
+                    meta={MODEL_RESPONSES_META_KEY: {}, MODEL_IS_HIDDEN_META_KEY: True},
                 ),
             ),
             capabilities=dict(capabilities or {}),
+            meta={AGENT_UTILITY_MODEL_META_KEY: {"id": UTILITY_MODEL_ID}},
         )
 
     @property
     def agent(self) -> AgentInfo:
         return self._info
+
+    async def validate_model_response(self, request: ModelResponseRequest) -> None:
+        """Every `toolMode` is enforceable here, so nothing is refused."""
+
+    async def run_model_response(
+        self, request: ModelResponseRequest, sink: ModelResponseSink
+    ) -> None:
+        """Echo the last user message's text as markdown, deterministically.
+
+        The text streams as one ``delta`` per word. A tool is called, as one
+        ``toolCall`` part for the first tool, when ``toolMode`` is ``required``
+        or the text starts with ``tool:`` (``tool:<name>`` or ``tool:<name>
+        {"json": "input"}``, the named tool when the request offers it);
+        ``toolMode`` ``none`` never calls one. ``maxOutputTokens`` caps the
+        words (one token each) and the response then completes with
+        ``maxOutputTokens``. Usage counts words.
+        """
+        last = request.messages[-1]
+        text = " ".join(
+            str(part.get("text", ""))
+            for part in last.get("parts", ())
+            if isinstance(part, Mapping) and part.get("kind") == "text"
+        ).strip()
+        input_tokens = sum(
+            len(str(part.get("text", "")).split())
+            for message in request.messages
+            for part in message.get("parts", ())
+            if isinstance(part, Mapping) and part.get("kind") == "text"
+        )
+        tool = _tool_to_call(request, text)
+        if tool is not None:
+            name, arguments = tool
+            await sink.part(
+                {
+                    "kind": "toolCall",
+                    "toolCall": {
+                        "toolCallId": f"call-{uuid.uuid4().hex[:8]}",
+                        "toolName": name,
+                        "input": arguments,
+                    },
+                }
+            )
+            await sink.complete("toolCalls", usage={"inputTokens": input_tokens, "outputTokens": 1})
+            return
+        words = text.split() if text else ["(no", "text)"]
+        reason = "endTurn"
+        limit = request.max_output_tokens
+        if limit is not None and len(words) > limit:
+            words, reason = words[:limit], "maxOutputTokens"
+        await sink.part({"kind": "markdown", "id": "text-1", "content": ""})
+        for index, word in enumerate(words):
+            await sink.text_delta("text-1", word if index == 0 else f" {word}")
+            await asyncio.sleep(0)
+        await sink.complete(reason, usage={"inputTokens": input_tokens, "outputTokens": len(words)})
 
     async def resolve_config(self, request: ConfigRequest) -> ConfigResolution:
         """A small, contextual schema -- enough to see the mechanism work.

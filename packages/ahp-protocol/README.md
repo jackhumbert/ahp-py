@@ -250,6 +250,31 @@ result; one that does not answers both methods `method_not_found`. `parse_share_
 `parse_session_grants` validate params and raise `invalid_params`. The AHP spec has no sharing
 concept, so this is an ahp-py extension.
 
+`ahp_protocol.ext.model_responses` is upstream's own repo-hosted extension `ext-model-responses`
+(not an ahp-py one): one-off, stateless model calls outside any chat. A client sends
+`x-createModelResponse` with an `x-model-response:` channel URI, subscribes, and reduces the host's
+`x-modelResponse/*` actions with `model_response_reducer`; a host without it answers `method_not_found`.
+`validate_create_params` returns the request-rule problems a host fails with `invalid_params`, and
+`supports_model_responses`, `is_hidden` and `utility_model` read the `_meta` discovery keys. The
+reducer is not in `REDUCERS`, which is keyed by corpus reducer name.
+
+```python
+from ahp_protocol.ext.model_responses import (
+    initial_model_response_state,
+    model_response_reducer,
+    new_model_response_uri,
+)
+
+assert new_model_response_uri().startswith("x-model-response:/")
+state = initial_model_response_state()
+for action in (
+    {"type": "x-modelResponse/part", "part": {"kind": "markdown", "id": "p1", "content": "Hel"}},
+    {"type": "x-modelResponse/delta", "partId": "p1", "content": "lo"},
+):
+    state = model_response_reducer(state, action)
+assert state["parts"][0]["content"] == "Hello"
+```
+
 `ahp_protocol.ext.redaction` is the extension for redacting content after it was
 published. A host rewrites a response part (or a turn's user message) to a marker
 that uses only existing part kinds, `[redacted]` plus a reason and time under

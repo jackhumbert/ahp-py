@@ -248,6 +248,21 @@ since this host never advertises `tcpConnections`) ·
 `createSearch` (experimental, and declined the same way: `search` is never
 advertised)
 
+Plus one **extension command**, upstream's own repo-hosted `ext-model-responses`:
+`x-createModelResponse`, a one-off, stateless model call outside any chat. The client
+names an `x-model-response:/<uuid>` channel, subscribes to it, and reduces the
+`x-modelResponse/*` actions the provider streams (`ahp_protocol.ext.model_responses`);
+`unsubscribe` cancels it. The channel is private to the creating connection (anyone else's
+`subscribe` is `PermissionDenied`), is never persisted, replayed or resumed by `reconnect`,
+and is dropped when the client unsubscribes or disconnects. A provider serves it by
+implementing `RunsModelResponses` and marking a model `_meta["x-modelResponses"] = {}`
+(`x-isHidden` and `AgentInfo._meta["x-utilityModel"]` are the other discovery keys; the demo
+host's echo agent does all three). A host with no such provider answers
+`MethodNotFound`, which is what the extension specifies, and the host strips
+`x-modelResponses` from the models of a provider that cannot serve it. A `Policy` may refuse
+with the optional `may_create_model_response(info, params)` (`OwnedSessionPolicy` requires a
+principal). Pipelined `subscribe` and `x-createModelResponse` are accepted in either order.
+
 A provider can also **stop and wait for a human** — elicitation, tool-call
 confirmation, and handing a tool to a client to execute — all on one primitive
 ([ADR 0005](https://github.com/jackhumbert/ahp-py/blob/main/packages/ahp-host/docs/decisions/0005-suspending-provider-requests.md)). That last one

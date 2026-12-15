@@ -29,6 +29,7 @@ from enum import Enum
 from typing import Any, Final
 
 from ahp_protocol.channels import ROOT_URI, reducer_for_state
+from ahp_protocol.ext.model_responses import model_response_reducer
 from ahp_protocol.ext.redaction import apply_redaction, is_redaction_action
 from ahp_protocol.reducers import REDUCERS, Reducer
 from ahp_protocol.types import JsonObject
@@ -201,9 +202,10 @@ class StateMirror:
         freezes state while actions keep arriving.
         """
         uri = _canonical_channel(uri)
-        reducer = REDUCERS.get(reducer_name)
+        reducer = REDUCERS.get(reducer_name) or EXTENSION_REDUCERS.get(reducer_name)
         if reducer is None:
-            raise KeyError(f"no reducer named {reducer_name!r}; have {sorted(REDUCERS)}")
+            known = sorted({*REDUCERS, *EXTENSION_REDUCERS})
+            raise KeyError(f"no reducer named {reducer_name!r}; have {known}")
         existing = self._channels.get(uri)
         if existing is not None and existing.reducer_name == reducer_name:
             return existing
@@ -615,6 +617,14 @@ _TERMINAL_TURN_ACTIONS: Final[frozenset[str]] = frozenset(
     {"chat/turnComplete", "chat/turnCancelled", "chat/error"}
 )
 
+
+#: The reducer name a model-response channel is bound under.
+MODEL_RESPONSE_REDUCER: Final = "x-model-response"
+
+#: Reducers for repo-hosted extension channels, bound by name like the core ones. Kept apart
+#: from `REDUCERS` (the core corpus table): upstream keeps extensions out of the core
+#: registry and the generated parity matrix.
+EXTENSION_REDUCERS: Final[dict[str, Reducer]] = {MODEL_RESPONSE_REDUCER: model_response_reducer}
 
 #: Re-exported so a caller binding channels does not need a second import.
 REDUCER_NAMES: Final[frozenset[str]] = frozenset(REDUCERS)

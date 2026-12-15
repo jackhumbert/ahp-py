@@ -64,6 +64,12 @@ from ahp_client.api.events import (
     event_for,
     is_modelled,
 )
+from ahp_client.api.model_responses import (
+    ModelResponse,
+    model_response_models,
+    start_model_response,
+    utility_model_of,
+)
 from ahp_client.api.terminals import (
     ClientClaim,
     Terminal,
@@ -584,6 +590,61 @@ class Client:
         """
         await self._runtime.subscribe(uri, "terminal")
         return Terminal(self, uri, owned=False)
+
+    # ── model responses (ext-model-responses) ────────────────────────────────
+
+    async def create_model_response(
+        self,
+        *,
+        provider: str,
+        model: str | Mapping[str, Any],
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        tool_mode: str | None = None,
+        max_output_tokens: int | None = None,
+        requester: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
+        uri: str | None = None,
+    ) -> ModelResponse:
+        """Run one stateless model call outside any chat.
+
+        Mints an ``x-model-response:`` channel, pipelines ``subscribe`` and
+        ``x-createModelResponse`` and returns a
+        :class:`~ahp_client.api.model_responses.ModelResponse` to iterate or
+        ``await result()``. *model* is a model id or a ``ModelSelection``.
+
+        A host that refuses the command raises here with the matching
+        :class:`~ahp_client.client.errors.RpcError`: ``MethodNotFound`` when the host has
+        no such extension, ``InvalidParams``, ``ProviderNotFound``, ``AuthRequired``...
+        A response that *ran* and failed raises
+        :class:`~ahp_client.api.model_responses.ModelResponseFailed` from ``result()``.
+        """
+        return await start_model_response(
+            self,
+            provider=provider,
+            model=model,
+            messages=messages,
+            tools=tools,
+            tool_mode=tool_mode,
+            max_output_tokens=max_output_tokens,
+            requester=requester,
+            meta=meta,
+            uri=uri,
+        )
+
+    def model_response_models(
+        self, provider: str | None = None, *, include_hidden: bool = False
+    ) -> list[JsonObject]:
+        """Models that support model responses, from ``RootState.agents``.
+
+        Models marked ``_meta['x-isHidden']`` are skipped, as a picker should, unless
+        *include_hidden*.
+        """
+        return model_response_models(self.agents(), provider, include_hidden=include_hidden)
+
+    def utility_model(self, provider: str) -> JsonObject | None:
+        """The agent's recommended ``x-utilityModel`` (a ``ModelSelection``), if it names one."""
+        return utility_model_of(self.agents(), provider)
 
     async def open_session(
         self, uri: str, *, tools: ClientToolHost | Sequence[Mapping[str, Any]] | None = None

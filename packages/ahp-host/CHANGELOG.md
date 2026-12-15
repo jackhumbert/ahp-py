@@ -10,6 +10,12 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — model responses (`ext-model-responses`)
+
+- The host serves upstream's `x-createModelResponse` command and the private, unpersisted `x-model-response:` channel (`core/model_responses.py`): direct errors `InvalidParams`, `ProviderNotFound`, `PermissionDenied`, `AlreadyExists` and whatever the provider's optional `validate_model_response` raises (`AuthRequired`, ...); `MethodNotFound` when no provider implements the extension. `subscribe` and the command may be pipelined in either order, only the creating connection can subscribe, and `unsubscribe` or a disconnect cancels the provider task and frees the URI. A provider exception becomes a `failed` lifecycle with a generic `ErrorInfo`.
+- New provider capability `RunsModelResponses` (with `ModelResponseRequest` and `ModelResponseSink`). The host removes `x-modelResponses` from the models of a provider without it. `EchoProvider` implements it, with a hidden `echo-utility` model that `AgentInfo._meta["x-utilityModel"]` names, so the demo host's `agents` list now has two models.
+- `Policy` gains the optional, non-Protocol hook `may_create_model_response(info, params)`; `OwnedSessionPolicy` requires a principal. `Sequencer.register_private_channel` registers a channel with its own reducer and no replay log.
+
 ### Added — session sharing
 
 - The host serves `ahp-py/shareSession` and `ahp-py/sessionGrants` (owner only; anyone else gets `session_not_found`) and advertises `_meta["ahp-py/sessionSharing"] = true` when its policy supports sharing (`SharingPolicy`); otherwise both answer `method_not_found`.

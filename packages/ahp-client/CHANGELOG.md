@@ -6,6 +6,12 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — model responses (`ext-model-responses`)
+
+- `Client.create_model_response(...)` mints an `x-model-response:` channel, pipelines `subscribe` and `x-createModelResponse`, and returns a `ModelResponse`: an async iterator of reduced states (latest wins) and an awaitable `result()` that raises `ModelResponseFailed` (carrying the `ErrorInfo`) for a failed response. A refused command raises the matching `RpcError` (`MethodNotFound` when the host has no such extension). Leaving early, `aclose()` or cancelling `result()` sends `unsubscribe`.
+- `Client.model_response_models(provider=None, include_hidden=False)` lists models advertising `x-modelResponses`, skipping `x-isHidden` ones unless asked; `Client.utility_model(provider)` reads `AgentInfo._meta['x-utilityModel']`.
+- `StateMirror.bind` also accepts the `x-model-response` reducer name (`EXTENSION_REDUCERS`), kept out of the core `REDUCERS` table.
+
 ### Added — session sharing
 
 - `share_session`, `unshare_session` and `session_grants` on the commands mixin, and `Client.supports_session_sharing` (and `AhpClient.supports_session_sharing`) read from the initialize `_meta`.

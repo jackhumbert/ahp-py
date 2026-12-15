@@ -8,6 +8,20 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `ahp_protocol.ext.model_responses`
+
+- Upstream's own repo-hosted extension `ext-model-responses` (one-off model calls outside a chat):
+  the `x-createModelResponse` method, the `x-model-response:` scheme and the four `x-modelResponse/*`
+  action types, the `x-modelResponses` / `x-isHidden` / `x-utilityModel` `_meta` keys, the state and
+  request types, `model_response_reducer` (ported from upstream's `reducer.ts`, not in `REDUCERS`),
+  `validate_create_params` and the discovery helpers.
+
+### Changed — the spec pin moves to upstream `main` @ `47e5e833`
+
+- Re-pinned from `18ff150a` to `47e5e833`. `types/` and `schema/` differ only by the new
+  `ext-model-responses` extension, vendored under `vendor/upstream/ts/extensions/`; the corpus and
+  every generated table are unchanged. See `UPSTREAM.md`.
+
 ### Added — `ahp_protocol.ext.sharing`
 
 - The ahp-py extension methods `ahp-py/shareSession` and `ahp-py/sessionGrants`, the `ahp-py/sessionSharing` capability and param validation (no upstream counterpart).
