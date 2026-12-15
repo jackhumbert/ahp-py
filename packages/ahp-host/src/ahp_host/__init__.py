@@ -27,6 +27,7 @@ from ahp_host.core import (
     LoopbackSingleUserPolicy,
     Policy,
 )
+from ahp_host.core.connection import DEFAULT_OUTBOX_LIMIT
 from ahp_host.provider.base import (
     AgentInfo,
     AgentProvider,
@@ -43,6 +44,7 @@ from ahp_host.provider.base import (
 __version__ = "0.1.0"
 
 __all__ = [
+    "DEFAULT_OUTBOX_LIMIT",
     "DEFAULT_SUPPORTED_VERSIONS",
     "PRINCIPAL_METADATA_KEY",
     "ROOT_URI",

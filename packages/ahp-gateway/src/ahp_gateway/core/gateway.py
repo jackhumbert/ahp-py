@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Literal, TypeGuard
 from urllib.parse import unquote
 
-from ahp_host import ConnectionInfo
+from ahp_host import DEFAULT_OUTBOX_LIMIT, ConnectionInfo
 from ahp_protocol import (
     DEFAULT_SUPPORTED_VERSIONS,
     REDUCERS,
@@ -213,6 +213,7 @@ class Gateway:
         flat_places: bool | Callable[[Principal], bool] = False,
         passthrough_node: str | Callable[[Principal], str | None] | None = None,
         max_searches: int = 8,
+        outbox_limit: int = DEFAULT_OUTBOX_LIMIT,
     ) -> None:
         if client_files not in ("passthrough", "refuse"):
             raise ValueError(
@@ -222,6 +223,8 @@ class Gateway:
             raise ValueError(f"redial_jitter must be in [0, 1), got {redial_jitter}")
         if max_searches < 1:
             raise ValueError(f"max_searches must be at least 1, got {max_searches}")
+        if outbox_limit < 1:
+            raise ValueError(f"outbox_limit must be at least 1, got {outbox_limit}")
         self.directory = directory
         self.connector = connector
         self.authenticate = authenticate
@@ -260,6 +263,11 @@ class Gateway:
         #: silently; each search also opens one on every node it touches, whose own
         #: per-client limit applies there.
         self.max_searches = max_searches
+        #: Frames one surface connection may have queued for its socket. A surface
+        #: that stops reading and overflows this is disconnected with a warning
+        #: naming the connection and the limit, never silently dropped from: it
+        #: reconnects and resubscribes. Other surfaces are unaffected.
+        self.outbox_limit = outbox_limit
 
     async def start(self) -> None:
         """Take up what outlives a connection: the orchestrators, if any."""
@@ -360,7 +368,11 @@ class _SurfaceConnection:
         self.delivered: dict[str, int] = {}
         #: While `initialize` is in flight, frames that must follow its reply.
         self.held: list[dict[str, Any]] | None = None
-        self.outbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self.outbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(
+            maxsize=gateway.outbox_limit
+        )
+        self.overflowed = False
+        self._overflow_close: asyncio.Task[None] | None = None
         self.outbound: dict[int, asyncio.Future[Any]] = {}
         self.next_outbound_id = 1
         self.tasks: set[asyncio.Task[None]] = set()
@@ -426,7 +438,7 @@ class _SurfaceConnection:
             for node, result in zip(nodes, results, strict=True):
                 if isinstance(result, BaseException):
                     _log.warning("closing node %s failed: %r", node.link.node_id, result)
-            self.outbox.put_nowait(None)
+            self._signal_writer()
             with contextlib.suppress(Exception):
                 await writer
             with contextlib.suppress(Exception):
@@ -452,7 +464,44 @@ class _SurfaceConnection:
         if self.held is not None:
             self.held.append(message)
         else:
+            self._enqueue(message)
+
+    def _enqueue(self, message: dict[str, Any]) -> None:
+        """Queue one frame; on overflow close this connection, never drop silently.
+
+        A dropped frame leaves the surface's state diverged with no signal. A
+        closed connection is visible and recoverable: the surface reconnects.
+        """
+        if self.overflowed:
+            return
+        try:
             self.outbox.put_nowait(message)
+        except asyncio.QueueFull:
+            self.overflowed = True
+            _log.warning(
+                "surface connection %s outbox full (%d frames); closing so the surface reconnects",
+                self.client_id or "?",
+                self.outbox.maxsize,
+            )
+            self._signal_writer()
+            # The writer may be stuck inside a send to a peer that stopped
+            # reading, so closing the transport is what actually ends it and
+            # the read loop.
+            self._overflow_close = asyncio.create_task(self._close_transport())
+
+    async def _close_transport(self) -> None:
+        with contextlib.suppress(Exception):
+            await self.transport.close()
+
+    def _signal_writer(self) -> None:
+        """Land the stop sentinel even on a full queue by evicting one frame."""
+        try:
+            self.outbox.put_nowait(None)
+        except asyncio.QueueFull:
+            with contextlib.suppress(asyncio.QueueEmpty):
+                self.outbox.get_nowait()
+            with contextlib.suppress(asyncio.QueueFull):
+                self.outbox.put_nowait(None)
 
     # ─── surface requests ────────────────────────────────────────────────
 
@@ -487,7 +536,7 @@ class _SurfaceConnection:
         if holding:
             released = [*after, *(self.held or [])]
             self.held = None
-        self.outbox.put_nowait(reply)
+        self._enqueue(reply)
         for frame in released:
             self._send(frame)
 

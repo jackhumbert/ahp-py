@@ -326,7 +326,7 @@ finished, `failed` only if all failed, `_meta` naming the failed nodes, `maxResu
 enforced on the merged total. `search.targets` is the union of what the nodes
 advertise. A search lives as long as its surface connection (no grace to resume
 in: `reconnect` is a new connection with new node links); `Gateway(max_searches=)`
-bounds them per connection. Scores pass through, assuming nodes score alike.
+bounds them per connection. Each surface's outbox is bounded by `Gateway(outbox_limit=2048)`; on overflow the connection is closed with a warning (never a silent drop), the others keep working. Scores pass through, assuming nodes score alike.
 
 **Reconnect: always the snapshot arm.** The gateway keeps no replay log and
 needs none. A `reconnect` is authenticated and admitted exactly like an

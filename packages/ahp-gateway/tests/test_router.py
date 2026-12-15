@@ -378,3 +378,38 @@ async def test_an_untargeted_token_still_goes_to_every_advertising_node() -> Non
     assert await conn._dispatch("authenticate", params, []) == {}
     assert one.asked == ["authenticate"]
     assert two.asked == ["authenticate"]
+
+
+async def test_outbox_overflow_closes_that_connection_and_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    gateway = Gateway(StaticInventory([]), Unused(), lambda info: None, outbox_limit=2)
+    _, end = memory_pair()
+    conn = _SurfaceConnection(gateway, end, peer=None, headers=None, token=None)
+    other = _SurfaceConnection(gateway, memory_pair()[1], peer=None, headers=None, token=None)
+    with caplog.at_level("WARNING"):
+        for number in range(3):
+            conn._send(action("c", number))
+        other._send(action("c", 0))
+    assert conn.overflowed
+    assert "outbox full (2 frames)" in caplog.text
+    assert conn.outbox.qsize() == 2
+    assert conn.outbox.get_nowait() is not None
+    assert conn.outbox.get_nowait() is None
+    assert not other.overflowed
+    assert other.outbox.qsize() == 1
+    assert conn._overflow_close is not None
+    await conn._overflow_close
+
+
+async def test_normal_traffic_is_unaffected_by_the_bound() -> None:
+    conn = connection()
+    for number in range(100):
+        conn._send(action("c", number))
+    assert not conn.overflowed
+    assert len(drain(conn)) == 100
+
+
+def test_outbox_limit_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="outbox_limit"):
+        Gateway(StaticInventory([]), Unused(), lambda info: None, outbox_limit=0)

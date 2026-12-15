@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Fixed — the per-surface outbox is bounded
+
+- A surface connection's outbound queue is capped by `Gateway(outbox_limit=2048)`. A surface that stops reading is disconnected with a warning naming the connection and the limit instead of growing gateway memory; other surfaces are unaffected.
+
 ### Fixed — terminals and resource watches on a fleet
 
 - `createTerminal` claims its client-chosen channel for the node that takes it, so the pipelined `subscribe` routes there without asking every node; one that names no node goes to the default node instead of being refused with "cannot tell which node". A client-named non-root `createResourceWatch` channel is claimed the same way.

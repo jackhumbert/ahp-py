@@ -92,6 +92,13 @@ asked about, and its file roots are in its own path space.
 - **Limit.** `Gateway(max_searches=8)` bounds concurrent searches per connection; one more is
   PermissionDenied naming the limit.
 
+## Slow surfaces
+
+Each surface connection queues at most `Gateway(outbox_limit=2048)` frames for its socket. A surface
+that stops reading and overflows the queue is disconnected, with a warning naming the connection and
+the limit, rather than having frames dropped silently; it reconnects and resubscribes. Other surfaces
+are unaffected. (The close carries no websocket close code or reason: the transport interface has none.)
+
 ## Passthrough
 
 When an embedder narrows a connection to one file-serving node, translating that
