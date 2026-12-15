@@ -613,6 +613,9 @@ class _SurfaceConnection:
             # answer it. Guessing would run the command somewhere the surface
             # did not mean.
             raise invalid_params(f"cannot tell which node {method} is for")
+        if method == "createChat" and "provider" in params:
+            # Before the claim below, so a refused createChat leaves no routing state.
+            self._check_chat_provider(node_id)
         if method == "createChat" and isinstance(params.get("chat"), str):
             # Client-chosen, like a new session's URI: claimed before the
             # request, so it routes before any payload has named it.
@@ -639,6 +642,18 @@ class _SurfaceConnection:
         if "automation" in params:
             return self._node_for_automation(params.get("automation"))
         return self._node_for_new_automation(params.get("definition"))
+
+    def _check_chat_provider(self, node_id: str) -> None:
+        """Refuse a per-chat provider on a node that does not advertise it.
+
+        The handshake offers `multipleChatProviders` when any node has it, so the
+        node the session is on is checked here, before anything is forwarded.
+        """
+        handshake = self.nodes[node_id].link.handshake
+        if not isinstance(handshake.get("multipleChatProviders"), Mapping):
+            # InvalidParams, as the node itself answers: the surface sees the same
+            # refusal through the gateway as from a bare host.
+            raise invalid_params(f"node {node_id!r} does not advertise multipleChatProviders")
 
     def _check_move(self, node_id: str, params: Mapping[str, Any]) -> None:
         """Refuse moving a chat into a session on another machine.
@@ -1047,11 +1062,13 @@ class _SurfaceConnection:
             values = [handshake.get(key) for handshake in handshakes]
             if values[0] is not None and all(value == values[0] for value in values):
                 agreed[key] = values[0]
-        # A presence-only capability (`{}` is falsy in Python, so `is not None`): only
-        # when EVERY node has it, since `createChat.provider` goes to the session's
-        # node and a node without it would refuse. Which providers each node serves is
-        # that node's to judge -- the merged root's `agents` is a union.
-        if all(
+        # A presence-only capability (`{}` is falsy in Python, so `is not None`):
+        # advertised when ANY node has it, so one old node does not disable it for the
+        # fleet. `createChat.provider` goes to the session's node, and the gateway
+        # refuses it there (`_check_chat_provider`) when that node lacks it. Which
+        # providers each node serves is that node's to judge -- the merged root's
+        # `agents` is a union.
+        if any(
             isinstance(handshake.get("multipleChatProviders"), Mapping) for handshake in handshakes
         ):
             agreed["multipleChatProviders"] = {}

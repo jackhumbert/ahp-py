@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Changed - `multipleChatProviders` is advertised when any node has it
+
+- One node without it no longer disables it fleet-wide. A `createChat` with a `provider` on a session whose node lacks it is refused by the gateway (`InvalidParams` naming the node, as a bare host answers) before forwarding or claiming the chat URI.
+
 ### Changed — a node that is not connected answers `NotFound`
 
 - "No node is connected", "node X is not connected" and a node's unavailability now answer `-32008` (`NotFound`) instead of `-32603`; the read-only node list uses the shared `_REFUSED` constant (`-32009`).
