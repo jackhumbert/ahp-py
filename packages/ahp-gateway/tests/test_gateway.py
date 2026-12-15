@@ -464,7 +464,7 @@ async def _surface_with_node_links(
     from ahp_gateway.core import gateway as gateway_module
 
     links: dict[str, Any] = {}
-    real = gateway_module.open_node_link
+    from ahp_gateway.core.node import open_node_link as real
 
     async def recording(node_id: str, *args: Any, **kwargs: Any) -> Any:
         link = await real(node_id, *args, **kwargs)
