@@ -38,6 +38,10 @@ The prompt text picks the behaviour:
                    it with all of PERMISSION_OPTIONS; reply ``chose <optionId>``
 - ``permissionafter [S, A]``  send the `tool_call` S, then ask permission for the
                    toolCall A (often only S's id); reply ``chose <optionId>``
+- ``steerable``    text "ready", then wait for a request `_acme/steer` and answer it; reply
+                   ``steered: <text blocks of that request>`` and end the turn
+- ``steererror``   the same, but answer it with an error (-32000 "not now"); reply "refused"
+- ``held F``       text "ready", then wait until the file F exists; reply "first done"
 - ``caps``         reply the ``clientCapabilities`` the client sent at initialize, as JSON
 - ``clients J``    J is a JSON array of ``{method, params}``: send each to the client as a
                    request (with this session's id; a string ``"$terminal"`` in params
@@ -85,6 +89,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -481,6 +486,24 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
     if words.startswith("/model "):
         state["model"] = words.split()[1]
         text(session_id, f"Model set to {state['model']}")
+        return {"stopReason": "end_turn"}
+    if words in ("steerable", "steererror"):
+        text(session_id, "ready")
+        request = wait_for(lambda m: m.get("method") == "_acme/steer" and "id" in m)
+        sent = [b.get("text") for b in request["params"]["prompt"] if b.get("type") == "text"]
+        if words == "steerable":
+            send({"id": request["id"], "result": {}})
+            text(session_id, f"steered: {' '.join(sent)}")
+        else:
+            send({"id": request["id"], "error": {"code": -32000, "message": "not now"}})
+            text(session_id, "refused")
+        return {"stopReason": "end_turn"}
+    if words.startswith("held "):
+        text(session_id, "ready")
+        release = Path(words[len("held ") :])
+        while not release.exists():
+            time.sleep(0.02)
+        text(session_id, "first done")
         return {"stopReason": "end_turn"}
     if words == "caps":
         text(session_id, json.dumps(state["client_caps"]))

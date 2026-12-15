@@ -32,8 +32,8 @@ What each provider's session supports. Steering, Structured output, Client tools
 | Provider | Session | Steering | Structured output | Client tools | Host policy | Turn resume | Session resume | Fork | History truncation | Changesets | Usage | Cost | Reasoning stream |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | echo | `EchoSession` | yes | native | no | none | no | yes | transcript only | yes | demo | turn end (estimated) | no | no |
-| ACP (any agent) | `AcpSession` | no | native | yes | advisory; hard with `host_tools` | no | yes (agent-native through `session/resume` or `session/load`, else host-side only) | native (`session/fork`), else as context | no | from tool diffs | turn end | if the agent reports it | yes |
-| ACP (reference agent) | `AcpSession` | no | native | yes | advisory; hard with `host_tools` | no | host-side only (the agent starts a new conversation) | as context | no | from tool diffs | turn end | no | yes (`reasoning_content`) |
+| ACP (any agent) | `AcpSession` | yes (sent with `steer_method`, else queued as a follow-up) | native | yes | advisory; hard with `host_tools` | no | yes (agent-native through `session/resume` or `session/load`, else host-side only) | native (`session/fork`), else as context | no | from tool diffs | turn end | if the agent reports it | yes |
+| ACP (reference agent) | `AcpSession` | yes (queued as a follow-up) | native | yes | advisory; hard with `host_tools` | no | host-side only (the agent starts a new conversation) | as context | no | from tool diffs | turn end | no | yes (`reasoning_content`) |
 | Claude | `ClaudeSession` | yes | native | yes | hard | no | yes | native | no | from file edits | turn end; per request with `usage_per_message` | yes | yes |
 | flow | `FlowSession` | yes | prompted | yes | `[policy]`, folded into workers' | yes | yes | transcript only | no | worktrees | per worker call | summed from workers | on worker chats |
 

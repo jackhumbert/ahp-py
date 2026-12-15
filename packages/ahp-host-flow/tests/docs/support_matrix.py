@@ -101,6 +101,14 @@ SESSION_RESUME = {
     # reference/agent.py advertises loadSession false and has no session/resume
     "ACP (reference agent)": "host-side only (the agent starts a new conversation)",
 }
+# What a detected "yes" in Steering means for the agent: the class check proves the AHP side (the
+# session takes the message); how it reaches the agent depends on `steer_method`.
+STEERING = {
+    # provider.AcpSession.steer
+    "ACP (any agent)": "yes (sent with `steer_method`, else queued as a follow-up)",
+    # reference/agent.py has no steering method, so a message waits for the turn to end
+    "ACP (reference agent)": "yes (queued as a follow-up)",
+}
 REASONING = {
     "echo": "no",
     "ACP (any agent)": "yes",
@@ -142,6 +150,9 @@ def render_matrix() -> str:
         qualifier = SESSION_RESUME.get(name)
         if qualifier is not None and found["Session resume"] == "yes":
             found["Session resume"] = qualifier
+        steering = STEERING.get(name)
+        if steering is not None and found["Steering"] == "yes":
+            found["Steering"] = steering
         cells = {
             "Provider": name,
             "Session": f"`{session.__name__}`",

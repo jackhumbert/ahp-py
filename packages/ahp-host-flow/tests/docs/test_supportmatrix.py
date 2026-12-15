@@ -20,8 +20,8 @@ def test_supportmatrix_readme_matches() -> None:
 # the README row is then updated on purpose rather than following the code silently.
 EXPECTED_DETECTED = {
     "echo": ("yes", "native", "no", "no", "yes", "yes"),
-    "ACP (any agent)": ("no", "native", "yes", "no", "yes", "no"),
-    "ACP (reference agent)": ("no", "native", "yes", "no", "yes", "no"),
+    "ACP (any agent)": ("yes", "native", "yes", "no", "yes", "no"),
+    "ACP (reference agent)": ("yes", "native", "yes", "no", "yes", "no"),
     "Claude": ("yes", "native", "yes", "no", "yes", "no"),
     "flow": ("yes", "prompted", "yes", "yes", "yes", "no"),
 }
@@ -62,6 +62,12 @@ def test_supportmatrix_detection_reads_the_protocols() -> None:
 def test_supportmatrix_reference_session_resume_is_host_side() -> None:
     row = next(line for line in render_matrix().splitlines() if "ACP (reference agent)" in line)
     assert "host-side only" in row
+
+
+def test_supportmatrix_acp_steering_says_how_a_message_reaches_the_agent() -> None:
+    rows = {line.split("|")[1].strip(): line for line in render_matrix().splitlines()}
+    assert "`steer_method`, else queued as a follow-up" in rows["ACP (any agent)"]
+    assert "queued as a follow-up" in rows["ACP (reference agent)"]
 
 
 def test_supportmatrix_acp_agents_listed() -> None:

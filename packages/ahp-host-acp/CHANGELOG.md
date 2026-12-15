@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added — steering a running turn
+
+- `AcpSession` implements `SteersTurns`, so the support matrix's Steering cell for ACP is now
+  "yes". ACP has no standard steering method, so there are two paths. With `steer_method`
+  (config file, `acp` agent options, `AgentSpec.steer_method`) a steering message goes to the
+  agent while the turn runs, as a request with that method and
+  `{"sessionId": <ACP session id>, "prompt": [<ACP content blocks>]}`; an error from the agent is
+  shown on the turn as a notice, the turn goes on, and the host runs the message as the next turn.
+  Without it the message is queued and sent as the next `session/prompt` of the same AHP turn when
+  the running prompt ends normally (a follow-up, not an interruption); a cancelled or failed turn
+  drops the queue with a notice. A message arriving once the turn is ending is refused, so the host
+  runs it as the next turn. `tests/test_acpsteer.py`.
+
 ### Added — `turn_timeout`: a deadline for a turn
 
 - `turn_timeout` (config file, `acp` agent options, `AgentSpec.turn_timeout`; seconds, default none)

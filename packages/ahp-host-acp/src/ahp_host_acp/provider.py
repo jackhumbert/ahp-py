@@ -222,6 +222,13 @@ class AgentSpec:
     #: spent waiting for a user's answer to a permission request counts too.
     #: `None` (the default) sets no deadline.
     turn_timeout: float | None = None
+    #: The JSON-RPC method a steering message is sent to the agent with, while a
+    #: turn runs: a request with `{"sessionId": <ACP session id>, "prompt": [<ACP
+    #: content blocks>]}`. ACP has no standard steering method, so this names the
+    #: agent's own. An error from the agent is shown on the turn and the message
+    #: is not lost: it runs as the next turn. `None` (the default): a steering
+    #: message is queued and sent as the next `session/prompt` when the turn ends.
+    steer_method: str | None = None
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -308,6 +315,13 @@ class _Chat:
         #: Why calls were declined since the last prompt (`permissions.decline_line`),
         #: sent as one text block on the next one: ACP's outcome has no reason field.
         self.declines: list[str] = []
+        #: True from the moment a turn starts until the one instant its queue of
+        #: follow-ups is found empty (no `await` between): a steer arriving later is
+        #: refused, and the host runs it as the next turn.
+        self.accepting_steers = False
+        #: Steering messages taken without `steer_method`, sent as `session/prompt`
+        #: one after another once the turn in flight has ended.
+        self.queued_steers: list[UserMessage] = []
 
     @classmethod
     def restored(cls, uri: str, state: Mapping[str, Any], model: str | None) -> _Chat:
@@ -1442,6 +1456,7 @@ class AcpSession:
                 await sink.turn_failed(f"Could not start the agent: {error}", "acp.start")
                 return
             chat.sink = sink
+            chat.accepting_steers = True
             chat.calls.clear()
             chat.announced.clear()
             chat.diffs.clear()
@@ -1455,12 +1470,63 @@ class AcpSession:
                 chat.host_tools = tools
                 self._bridge.tools_changed(chat.uri)
             try:
-                await self._run_turn(conn, chat, message, sink)
+                ok = await self._run_turn(conn, chat, message, sink)
+                # Follow-ups taken as steering are further prompts of the same AHP turn.
+                # The queue is read and acceptance closed with no `await` between.
+                while ok and chat.queued_steers:
+                    follow = dataclasses.replace(chat.queued_steers.pop(0), continues_turn=True)
+                    ok = await self._run_turn(conn, chat, follow, sink)
+                chat.accepting_steers = False
+                dropped, chat.queued_steers = chat.queued_steers, []
+                if dropped:
+                    await sink.system_notification(
+                        f"The turn did not finish, so {len(dropped)} queued steering "
+                        "message(s) were not sent to the agent."
+                    )
             finally:
+                chat.accepting_steers = False
+                chat.queued_steers = []
                 chat.sink = None
                 if chat.host_tools:
                     chat.host_tools = ()
                     self._bridge.tools_changed(chat.uri)
+
+    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+        """`SteersTurns`: take a message into the turn running on *chat_uri*.
+
+        With `AgentSpec.steer_method` the message goes to the agent now, as that
+        request. Without it the message is queued and sent as the next
+        `session/prompt` when the turn ends (a follow-up, not an interruption).
+        ``False`` (no turn running, the turn is ending, the agent refused or the
+        agent process is gone) leaves the message with the host, which runs it as
+        the next turn.
+        """
+        chat = self._chats.get(chat_uri)
+        sink = chat.sink if chat is not None else None
+        if chat is None or sink is None or not chat.accepting_steers:
+            return False
+        method = self._spec.steer_method
+        if method is None:
+            chat.queued_steers.append(message)
+            return True
+        conn = self._live(chat)
+        if conn is None:
+            return False
+        builder = prompts.PromptBuilder(
+            self._roots, _mapping(self._capabilities.get("promptCapabilities"))
+        )
+        try:
+            await conn.request(
+                method, {"sessionId": chat.acp_session_id, "prompt": builder.blocks(message)}
+            )
+        except AcpError as error:
+            log.debug("the agent refused a steering message", exc_info=True)
+            await sink.system_notification(
+                f"The agent did not take a steering message ({error}); "
+                "it will run as the next turn instead."
+            )
+            return False
+        return True
 
     def offers_host_tools(self) -> bool:
         """`ReturnsStructuredOutput`: every session has the relay (ACP requires stdio MCP)."""
@@ -1523,7 +1589,8 @@ class AcpSession:
 
     async def _run_turn(
         self, conn: AcpConnection, chat: _Chat, message: UserMessage, sink: TurnSink
-    ) -> None:
+    ) -> bool:
+        """One prompt. True when the agent ended it normally (`end_turn`)."""
         chat.context_used = None
         builder = prompts.PromptBuilder(
             self._roots, _mapping(self._capabilities.get("promptCapabilities"))
@@ -1572,7 +1639,7 @@ class AcpSession:
                 "cancelled (turn_timeout).",
                 error_type="acp.turnTimeout",
             )
-            return
+            return False
         except asyncio.CancelledError:
             # The prompt was in flight (the agent has it); a cancel does not resend it.
             del chat.declines[:sent_declines]
@@ -1584,23 +1651,26 @@ class AcpSession:
             await self._drop_connection(conn)
             chat.turns = None  # whether the agent kept this turn is anyone's guess
             await sink.turn_failed(str(error), error_type="acp.agentExited")
-            return
+            return False
         except AcpError as error:
             await self._close_open_calls(chat, sink)
             await sink.turn_failed(str(error), error_type=f"acp.{error.code}")
-            return
+            return False
         del chat.declines[:sent_declines]
         await self._close_open_calls(chat, sink)
         await self._report_usage(chat, result, sink)
         stop = result.get("stopReason")
-        if stop in ("end_turn", "cancelled", None):
-            return
+        if stop in ("end_turn", None):
+            return True
+        if stop == "cancelled":
+            return False
         reasons = {
             "max_tokens": "The agent hit its output token limit.",
             "max_turn_requests": "The agent hit its limit of model requests for one turn.",
             "refusal": "The agent refused to continue.",
         }
         await sink.turn_failed(reasons.get(str(stop), f"The agent stopped: {stop}"), f"acp.{stop}")
+        return False
 
     async def _close_open_calls(self, chat: _Chat, sink: TurnSink) -> None:
         """A call the agent never finished is shown as failed, not left spinning."""

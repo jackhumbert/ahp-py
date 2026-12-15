@@ -17,6 +17,8 @@
     # refresh_options = true
     # Cancel a turn that runs longer than this many seconds and end it with an error.
     # turn_timeout = 600
+    # The agent's own method for steering a running turn; unset queues a follow-up instead.
+    # steer_method = "_vendor/steer"
 
     [policy]                      # advisory tool policy; host_tools serves fs/* and terminal/*
     # host_tools = true
@@ -89,6 +91,7 @@ _KEYS = frozenset(
         "decline_feedback",
         "refresh_options",
         "turn_timeout",
+        "steer_method",
         "env",
         "models",
         "model_command",
@@ -132,6 +135,7 @@ class Settings:
     decline_feedback: bool = True
     refresh_options: bool = False
     turn_timeout: float | None = None
+    steer_method: str | None = None
     verbose: bool = False
 
 
@@ -231,6 +235,15 @@ def _turn_timeout(data: Mapping[str, Any]) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
         raise ConfigError("turn_timeout must be a number of seconds greater than 0")
     return float(value)
+
+
+def _steer_method(data: Mapping[str, Any]) -> str | None:
+    value = data.get("steer_method")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("steer_method must be a method name, such as _vendor/steer")
+    return value
 
 
 def _relay_command(data: Mapping[str, Any]) -> tuple[str, ...] | None:
@@ -454,6 +467,7 @@ def load(args: argparse.Namespace) -> Settings:
         decline_feedback=_decline_feedback(data),
         refresh_options=_refresh_options(data),
         turn_timeout=_turn_timeout(data),
+        steer_method=_steer_method(data),
         env=_strings(data, "env"),
         config_options=_option_values(data),
         mcp_servers=_mcp_servers(data),
