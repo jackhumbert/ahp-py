@@ -476,6 +476,11 @@ class ToolConfirmation:
     #: Paths the call names outside its input (ACP's `toolCall.locations`), for
     #: a policy that judges paths. Advisory, never published.
     locations: tuple[str, ...] = ()
+    #: The provider's own `_meta` for the question (what kind of check it is, a nonce, option
+    #: details), put on the `chat/toolCallReady` action so every client sees it on the
+    #: pending-confirmation call. It is state, so it replays. The provider must have screened it:
+    #: the host passes it through as given.
+    meta: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -502,6 +507,11 @@ class ToolConfirmationOutcome:
     #: The principal of the connection that answered, from `Policy.principal_of`;
     #: ``None`` when the policy has no such hook. Never a clientId.
     answered_by: str | None = None
+    #: The `_meta` the answering client put on its `chat/toolCallConfirmed` (a decision
+    #: payload, say), without its ``ahp-py/`` keys; ``None`` when it sent none. Untrusted client
+    #: input: a provider that hands it to an agent must opt in and screen it. Live only -- it
+    #: reaches the provider once, through this outcome.
+    meta: Mapping[str, Any] | None = None
 
     @property
     def selected_option_id(self) -> str | None:

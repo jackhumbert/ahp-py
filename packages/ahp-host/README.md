@@ -874,6 +874,13 @@ action only to a connection that advertised `_meta["ahp-py/agentUpdates"]` (it a
 capability in `InitializeResult._meta`), and refuses a client that tries to dispatch it. What the agent
 says reaches every subscriber of the chat: relay it only as the embedder chose.
 
+### `_meta` on a tool confirmation
+
+`ToolConfirmation.meta` goes on `chat/toolCallReady` as its `_meta` (merged over the call's, replayed
+with the state), and `ToolConfirmationOutcome.meta` returns what the answering client put on
+`chat/toolCallConfirmed` (live only, `ahp-py/` keys dropped, untrusted). Only a client the policy lets
+confirm can send it.
+
 ### A request's `_meta` for the provider
 
 `AgentSessionContext.meta` carries the `createSession` request's `_meta` to `create_session`, and the

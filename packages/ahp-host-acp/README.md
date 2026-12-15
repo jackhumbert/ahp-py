@@ -418,6 +418,26 @@ def only_trace(method: str, meta: dict) -> dict:
 AgentSpec(command=("my-agent", "acp"), forward_meta=True, meta_filter=only_trace)
 ```
 
+## A permission request's `_meta`
+
+An agent's `session/request_permission` can carry `_meta` (what kind of check it is, a nonce, option
+details), and an embedding app that answers the request itself may need to send `_meta` back. Both
+directions are opt-in and use the options above:
+
+- `forward_agent_meta`: the request's `_meta` becomes the `_meta` of the `chat/toolCallReady`
+  action, so every client sees it on the pending confirmation (`ToolCallReady.meta`). It is tool
+  call state, so a client that joins later or replays has it, and it is merged over what the call
+  already carried. `meta_filter` sees it as `session/request_permission`.
+- `forward_meta`: the `_meta` the answering client put on its `chat/toolCallConfirmed`
+  (`ToolCallReady.approve(meta=)` / `deny(meta=)`) is added to the `session/request_permission`
+  response as its `_meta`, beside `outcome`. `meta_filter` sees it as
+  `session/request_permission:result`. A cancelled answer carries none.
+
+`ahp-py/` keys are dropped both ways, and a client the policy does not let confirm cannot send any,
+since the host refuses its action before the provider is told. The request's `_meta` also needs a
+sink that implements `ReportsAgentMeta`. The decision's `_meta` is live only to the agent; the
+reducer also keeps it as the confirmed call's `_meta`, as it does for any client's action.
+
 ## What the agent sends back
 
 Two opt-ins let more of an agent's own words reach clients. Both go to every client of the chat,

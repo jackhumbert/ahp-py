@@ -141,6 +141,7 @@ def tool_call_approved(
     confirmed: ConfirmationReason = "user-action",
     selected_option_id: str | None = None,
     edited_tool_input: str | None = None,
+    meta: Mapping[str, Any] | None = None,
 ) -> JsonObject:
     """`chat/toolCallConfirmed` with `approved: true`; required
     `[turnId, toolCallId, type, approved, confirmed]`.
@@ -155,6 +156,10 @@ def tool_call_approved(
     only the inline form of `ToolInput` is client-editable ("for inline
     `toolInput`, the reducer replaces the state value directly"), so a dict
     here would put a shape on the wire no peer's reducer can render.
+
+    *meta* is the action's `_meta`, left off the wire when ``None`` or empty. A host hands it to
+    the agent's provider, which decides whether it goes further; it is also state, which the
+    reducer sets as the call's `_meta`.
     """
     action: JsonObject = {
         "type": "chat/toolCallConfirmed",
@@ -167,6 +172,8 @@ def tool_call_approved(
         action["selectedOptionId"] = selected_option_id
     if edited_tool_input is not None:
         action["editedToolInput"] = edited_tool_input
+    if meta:
+        action["_meta"] = dict(meta)
     return action
 
 
@@ -178,6 +185,7 @@ def tool_call_denied(
     selected_option_id: str | None = None,
     user_suggestion: Mapping[str, Any] | None = None,
     reason_message: str | Mapping[str, Any] | None = None,
+    meta: Mapping[str, Any] | None = None,
 ) -> JsonObject:
     """`chat/toolCallConfirmed` with `approved: false`; required
     `[turnId, toolCallId, type, approved, reason]`.
@@ -185,7 +193,8 @@ def tool_call_denied(
     *user_suggestion* is a `Message` ("what the user suggested doing instead")
     and *reason_message* a `StringOrMarkdown` -- both optional on
     `ChatToolCallDeniedAction`, and both unreachable without named parameters
-    because these constructors deliberately take no `**extra`.
+    because these constructors deliberately take no `**extra`. *meta* is the action's `_meta`, as
+    for :func:`tool_call_approved`.
     """
     action: JsonObject = {
         "type": "chat/toolCallConfirmed",
@@ -202,6 +211,8 @@ def tool_call_denied(
         action["reasonMessage"] = (
             dict(reason_message) if isinstance(reason_message, Mapping) else reason_message
         )
+    if meta:
+        action["_meta"] = dict(meta)
     return action
 
 

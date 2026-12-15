@@ -277,6 +277,43 @@ def test_denying_a_tool_call_reaches_the_reducer() -> None:
     assert call["reason"] == "skipped"
 
 
+def _ready(meta: dict[str, object] | None = None) -> dict[str, object]:
+    action: dict[str, object] = {
+        "type": "chat/toolCallReady",
+        "turnId": TURN,
+        "toolCallId": "tc1",
+        "invocationMessage": "Echoing",
+    }
+    if meta is not None:
+        action["_meta"] = meta
+    return {"channel": CHAT, "action": action}
+
+
+def test_the_requests_meta_is_the_events_meta() -> None:
+    sent, dispatch = _recorder()
+    assert ToolCallReady(_ready({"check": "fs"}), dispatch).meta == {"check": "fs"}
+    assert ToolCallReady(_ready(), dispatch).meta == {}
+
+
+def test_approve_and_deny_put_their_meta_on_the_action() -> None:
+    sent, dispatch = _recorder()
+    event = ToolCallReady(_ready(), dispatch)
+    event.approve(meta={"choice": "once"})
+    event.deny(meta={"choice": "no"})
+    event.approve()
+    event.deny(meta={})
+
+    approved, denied, plain_approve, plain_deny = (action for _, action in sent)
+    assert approved["_meta"] == {"choice": "once"}
+    assert denied["_meta"] == {"choice": "no"}
+    assert "_meta" not in plain_approve
+    assert "_meta" not in plain_deny
+    # The decision's meta is the call's meta once the reducer has applied it.
+    pending = _chat_with_tool_call("pending-confirmation")
+    assert _tool_call_after(pending, approved)["_meta"] == {"choice": "once"}
+    assert _tool_call_after(pending, denied)["_meta"] == {"choice": "no"}
+
+
 def test_a_result_review_reaches_the_reducer() -> None:
     sent, dispatch = _recorder()
     ToolCallResultReview(

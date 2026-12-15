@@ -90,6 +90,13 @@ a key in it without knowing the agent.
 host decides what to do with it: `ahp-host-acp` hands it to the agent only when its embedder set
 `forward_meta`. It is not a channel for secrets, and the host may drop any of it.
 
+### `_meta` on a confirmation
+
+`ToolCallReady.meta` is the request's `_meta` (what the agent attached to its question).
+`approve(meta={...})` and `deny(meta={...})` put a mapping on the answer's `_meta`; a host hands it
+to the agent's provider, and `ahp-host-acp` passes it to the agent only when its embedder set
+`forward_meta`. It is also the call's `_meta` in state, so every client sees it.
+
 ### Structured results
 
 A turn can ask for a result that conforms to a JSON Schema. This is an ahp-py

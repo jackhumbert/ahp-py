@@ -464,6 +464,13 @@ That runs in the publishing client's notification handler, and a read back to
 the same client would wait on a reply that handler is blocking. Schedule a task
 and read from there.
 
+### `_meta` on a confirmation
+
+`ToolConfirmation(meta=...)` is the `_meta` clients see on the pending confirmation (it is call
+state, so it replays); screen it first, since the host passes it through. The answering client's
+`_meta` comes back live on `ToolConfirmationOutcome.meta`, minus `ahp-py/` keys: untrusted, so pass
+it on only when the embedder opted in (`ahp-host-acp`: `forward_meta`, `meta_filter`).
+
 ### Passing the agent's `_meta` and updates on
 
 `isinstance(sink, ReportsAgentMeta)` says the sink takes more than `TurnSink` does: `text_delta`,

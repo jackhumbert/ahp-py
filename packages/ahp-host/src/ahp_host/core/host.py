@@ -9885,6 +9885,17 @@ class Host:
                     }
                     if "editedToolInput" in action:
                         payload["toolInput"] = action["editedToolInput"]
+                    answer_meta = action.get("_meta")
+                    if isinstance(answer_meta, Mapping):
+                        # A client's own `_meta` is the provider's to see, minus this
+                        # library's namespace, which no client may put on an agent's side.
+                        kept = {
+                            k: v
+                            for k, v in answer_meta.items()
+                            if isinstance(k, str) and not k.startswith("ahp-py/")
+                        }
+                        if kept:
+                            payload["_meta"] = kept
                     outcome = RequestOutcome(
                         response="accept" if approved is not False else "decline",
                         payload=payload,

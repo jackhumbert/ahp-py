@@ -10,6 +10,15 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — `_meta` on a tool confirmation, both ways
+
+- `ToolConfirmation.meta` is put on the `_meta` of `chat/toolCallReady`, merged over the call's own,
+  so clients see it on the pending call (it is state, so it replays and is in the
+  `session/inputNeeded` mirror). `ToolConfirmationOutcome.meta` is the `_meta` the answering client
+  put on `chat/toolCallConfirmed`, without its `ahp-py/` keys, `None` when there is none; it is
+  live only and untrusted. Who may confirm is unchanged: an action the policy or the park refuses
+  never reaches the provider. `tests/integration/test_confirmation_meta.py`.
+
 ### Added — an agent's `_meta` and updates reach clients (`ReportsAgentMeta`)
 
 - `TurnSink`s the host builds implement the optional `ahp_host.provider.base.ReportsAgentMeta`:

@@ -284,8 +284,12 @@ class ToolCallReady(_ToolCall):
         option_id: str | None = None,
         edited_input: str | None = None,
         confirmed: actions.ConfirmationReason = "user-action",
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Approve, as an explicit user action unless told otherwise.
+
+        *meta* goes on the action as its `_meta` (a decision payload, say); the agent's provider
+        receives it, and this call's own request `_meta` is :attr:`meta`.
 
         `confirmed` is required on the action and is the only record of *how*
         the call was allowed to run -- a standing setting reads differently from
@@ -305,6 +309,7 @@ class ToolCallReady(_ToolCall):
                 confirmed=confirmed,
                 selected_option_id=option_id,
                 edited_tool_input=edited_input,
+                meta=meta,
             ),
         )
 
@@ -314,8 +319,11 @@ class ToolCallReady(_ToolCall):
         reason: actions.DenialReason = "denied",
         reason_message: str | Mapping[str, Any] | None = None,
         user_suggestion: Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         """Refuse the call.
+
+        *meta* goes on the action as its `_meta`, as for :meth:`approve`.
 
         *reason_message* says why, and *user_suggestion* is what to do instead;
         both ride on the denial and are left off the wire when ``None``.
@@ -330,6 +338,7 @@ class ToolCallReady(_ToolCall):
                 selected_option_id=None,
                 reason_message=reason_message,
                 user_suggestion=user_suggestion,
+                meta=meta,
             ),
         )
 

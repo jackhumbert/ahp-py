@@ -121,7 +121,14 @@ from ahp_host_acp.changes import Diff, SessionEdits, diffs_of
 from ahp_host_acp.client_methods import ExtHandler
 from ahp_host_acp.client_tools import RelayTool
 from ahp_host_acp.mcp import McpServer
-from ahp_host_acp.meta import PROMPT_RESULT, UPDATE_PREFIX, MetaFilter, screen
+from ahp_host_acp.meta import (
+    PERMISSION_REQUEST,
+    PERMISSION_RESULT,
+    PROMPT_RESULT,
+    UPDATE_PREFIX,
+    MetaFilter,
+    screen,
+)
 from ahp_host_acp.options import AgentOptions, coerce, same
 from ahp_host_acp.paths import directory_of
 from ahp_host_acp.roots import Roots, as_roots
@@ -264,7 +271,11 @@ class AgentSpec:
     #: them. Off by default; keys in the ``ahp-py/`` namespace are never kept; `meta_filter` sees
     #: the rest, with the method ``session/update:<kind>`` or ``session/prompt:result``. Dropped
     #: for a sink that does not implement `ahp_host.provider.base.ReportsAgentMeta` (message
-    #: and result `_meta` only; a tool call's goes wherever the sink takes it).
+    #: and result `_meta` only; a tool call's goes wherever the sink takes it). Also the
+    #: `_meta` of an agent's `session/request_permission` request, as the confirmation's
+    #: `_meta` (the method ``session/request_permission``); and `forward_meta` also carries what
+    #: the answering client sent with its decision into the response's `_meta` (the method
+    #: ``session/request_permission:result``).
     forward_agent_meta: bool = False
     #: Forward `sessionUpdate` kinds this adapter does not translate, by prefix: an update whose
     #: kind starts with one of these is published to the chat's subscribers as the
@@ -1599,6 +1610,7 @@ class AcpSession:
                         loc["path"] for loc in call.locations if isinstance(loc.get("path"), str)
                     ),
                     policy_asked=ask_anyway,
+                    meta=self._request_meta(sink, params.get("_meta")),
                 )
             )
         except asyncio.CancelledError:
@@ -1616,7 +1628,23 @@ class AcpSession:
                 chat.declines.append(
                     permissions.decline_line(call.title.strip() or call.name, declined_why)
                 )
-        return permissions.answer(offered, outcome)
+        answered = permissions.answer(offered, outcome)
+        meta = self._forwarded(PERMISSION_RESULT, outcome.meta)
+        if meta and answered is not permissions.CANCELLED:
+            answered = {**answered, "_meta": meta}
+        return answered
+
+    def _request_meta(self, sink: TurnSink, meta: Any) -> dict[str, Any] | None:
+        """An agent's permission-request `_meta` as it may go to clients, else ``None``.
+
+        Only a sink that implements `ReportsAgentMeta` gets it: a wrapper sink that masks what a
+        provider reports must not be handed keys it cannot screen.
+        """
+        if not isinstance(sink, ReportsAgentMeta):
+            return None
+        return screen(
+            PERMISSION_REQUEST, meta, self._spec.forward_agent_meta, self._spec.meta_filter
+        )
 
     # -- turns ---------------------------------------------------------------
 

@@ -38,6 +38,8 @@ The prompt text picks the behaviour:
                    it with all of PERMISSION_OPTIONS; reply ``chose <optionId>``
 - ``permissionafter [S, A]``  send the `tool_call` S, then ask permission for the
                    toolCall A (often only S's id); reply ``chose <optionId>``
+- ``permmeta``     ask permission for a call with a `_meta` on the request (a vendor key, a
+                   secret and an `ahp-py/` key); reply ``{"chose": id, "meta": the result's _meta}``
 - ``steerable``    text "ready", then wait for a request `_acme/steer` and answer it; reply
                    ``steered: <text blocks of that request>`` and end the turn
 - ``steererror``   the same, but answer it with an error (-32000 "not now"); reply "refused"
@@ -614,6 +616,30 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
         else:
             finish(session_id, "call_1", "failed")
         text(session_id, f"chose {picked}")
+        return {"stopReason": "end_turn"}
+    if words == "permmeta":
+        call = {
+            "toolCallId": "call_m",
+            "title": "exec: echo hi",
+            "kind": "execute",
+            "status": "pending",
+            "rawInput": {"command": "echo hi"},
+        }
+        update(session_id, {"sessionUpdate": "tool_call", **call})
+        reply = ask(
+            "session/request_permission",
+            {
+                "sessionId": session_id,
+                "toolCall": call,
+                "options": PERMISSION_OPTIONS,
+                "_meta": {"check": "shell", "nonce": "n-1", "ahp-py/x": 1, "secret": "s"},
+            },
+        )
+        finish(session_id, "call_m")
+        text(
+            session_id,
+            json.dumps({"chose": chosen(reply), "meta": reply.get("result", {}).get("_meta")}),
+        )
         return {"stopReason": "end_turn"}
     if words == "whoami":
         text(

@@ -8,6 +8,13 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — tests pinning `_meta` on `chat/toolCallReady` and `chat/toolCallConfirmed`
+
+- No code change: both actions already carry an optional `_meta` that the reducer sets as the tool
+  call's `_meta` (an action without one keeps the call's). A confirmation request's `_meta` is therefore
+  state on the pending call, and a decision's `_meta` replaces it on the call that runs or is cancelled.
+  `tests/unit/test_tool_confirmation_meta.py`.
+
 ### Added — `ahp_protocol.ext.agent_update`
 
 - The ahp-py extension that forwards an agent's own updates to a chat's subscribers: the chat action

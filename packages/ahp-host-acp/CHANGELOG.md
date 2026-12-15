@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — a permission request's `_meta`, both ways
+
+- An agent's `session/request_permission` `_meta` becomes the `_meta` of the confirmation the clients
+  see (`ToolConfirmation.meta`) when `forward_agent_meta` is on, and the `_meta` the answering client
+  sent with its decision is added to the request's response as `_meta` when `forward_meta` is on.
+  Off by default; `ahp-py/` keys are dropped and `meta_filter` sees them as
+  `session/request_permission` and `session/request_permission:result` (`ahp_host_acp.meta`
+  `PERMISSION_REQUEST`, `PERMISSION_RESULT`). The request's `_meta` needs a `ReportsAgentMeta` sink; a
+  cancelled answer carries none. `tests/test_acp_permission_meta.py`.
+
 ### Added — passing the agent's `_meta` and updates on to clients
 
 - `forward_agent_meta` (config file, `acp` agent options, `AgentSpec.forward_agent_meta`; default

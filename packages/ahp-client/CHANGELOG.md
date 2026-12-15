@@ -6,6 +6,13 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — `_meta` on a confirmation's answer
+
+- `ToolCallReady.approve(meta=)` and `deny(meta=)`, and `actions.tool_call_approved(meta=)` /
+  `tool_call_denied(meta=)`, put a mapping on the `chat/toolCallConfirmed` action's `_meta` (left off
+  when `None` or empty). The request's own `_meta` was already `ToolCallReady.meta`.
+  `tests/client/test_actions.py`.
+
 ### Added — agent updates and the `_meta` of an event
 
 - `connect(..., agent_updates=True)` (`ClientConfig.agent_updates`) advertises `ahp-py/agentUpdates`

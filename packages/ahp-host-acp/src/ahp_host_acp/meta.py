@@ -12,6 +12,11 @@ chat, whose renderers read well-known keys out of `_meta` (a tool call's termina
 hostile agent could drive them. Also off by default; ``ahp-py/`` keys are dropped here too, so an
 agent cannot counterfeit this library's markers, and the same filter sees the rest, named
 ``session/update:<kind>`` for an update and ``session/prompt:result`` for a prompt's result.
+
+A permission request carries `_meta` both ways. The agent's (``session/request_permission``) goes
+to clients as the confirmation's `_meta` under `forward_agent_meta`, and what the answering client
+sent with its decision (``session/request_permission:result``) goes into the response's `_meta`
+under `forward_meta`; the same screening and filter apply to each.
 """
 
 from __future__ import annotations
@@ -20,7 +25,15 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any, Final
 
-__all__ = ["NAMESPACE", "PROMPT_RESULT", "UPDATE_PREFIX", "MetaFilter", "screen"]
+__all__ = [
+    "NAMESPACE",
+    "PERMISSION_REQUEST",
+    "PERMISSION_RESULT",
+    "PROMPT_RESULT",
+    "UPDATE_PREFIX",
+    "MetaFilter",
+    "screen",
+]
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +43,11 @@ NAMESPACE: Final = "ahp-py/"
 UPDATE_PREFIX: Final = "session/update:"
 #: The method name the filter sees for the `_meta` of a `session/prompt` result.
 PROMPT_RESULT: Final = "session/prompt:result"
+#: The method name the filter sees for the `_meta` of an agent's `session/request_permission`.
+PERMISSION_REQUEST: Final = "session/request_permission"
+#: The method name the filter sees for the `_meta` a client sent with its decision, on its way
+#: into the `session/request_permission` response.
+PERMISSION_RESULT: Final = "session/request_permission:result"
 #: ``(method, meta) -> meta``. Return the keys to pass on, or an empty mapping to pass none.
 MetaFilter = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
 

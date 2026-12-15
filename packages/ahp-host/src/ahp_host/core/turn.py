@@ -973,6 +973,14 @@ class ActionTurnSink:
             action["options"] = options
         if call.edits:
             action["edits"] = {"items": [file_edit(edit, self._content) for edit in call.edits]}
+        if call.meta:
+            # The action's `_meta` replaces the call's own (`_nullish(action, state)`), so what
+            # the call already carried is kept under the question's keys.
+            existing = (self._tool_call_state(call.call_id) or {}).get("_meta")
+            action["_meta"] = {
+                **(existing if isinstance(existing, Mapping) else {}),
+                **call.meta,
+            }
         await self._sequencer.publish(self._channel, action)
 
         pending_call: dict[str, Any] = {
@@ -995,7 +1003,7 @@ class ActionTurnSink:
         # fields that decide the answer travel with it: a client answering from
         # the session list, without the chat, otherwise approves blind -- no
         # input, no diff, and only approve/deny where the agent offered more.
-        for key in ("toolInput", "confirmationTitle", "editable", "options", "edits"):
+        for key in ("toolInput", "confirmationTitle", "editable", "options", "edits", "_meta"):
             if key in action:
                 pending_call[key] = action[key]
         await self._mirror_input_needed(
@@ -1019,6 +1027,7 @@ class ActionTurnSink:
         selected = next((o for o in call.options if o.id == selected_id), None)
         reason = payload.get("reason")
         suggestion = payload.get("userSuggestion")
+        answer_meta = payload.get("_meta")
         return ToolConfirmationOutcome(
             approved=approved,
             tool_input=edited,
@@ -1030,6 +1039,7 @@ class ActionTurnSink:
             reason_message=markdown_text(payload.get("reasonMessage")),
             user_suggestion=user_message(suggestion) if isinstance(suggestion, Mapping) else None,
             answered_by=outcome.answered_by,
+            meta=dict(answer_meta) if isinstance(answer_meta, Mapping) and answer_meta else None,
         )
 
     async def tool_call_confirmed(
