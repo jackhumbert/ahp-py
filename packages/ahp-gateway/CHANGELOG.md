@@ -16,8 +16,11 @@ Every release states the protocol versions it speaks.
   sees them, and a reconnect replaces what an earlier connection advertised.
 - Security-relevant: the node is not trusted to choose. The gateway asks the surface only when the session
   is one of that node's, the surface holds a subscription to it through that node, the method is under a
-  prefix that surface advertised, and the session may be driven here (`_check_run_access`); every
-  refusal is `-32009`, handed to the agent as the client's error. A node that drops or a surface that
+  prefix that surface advertised, and the session is not another principal's run (`_check_run_access`; whether the caller may drive
+  or only view the session is enforced on the node); a refusal is `-32009`, handed to the agent as
+  the client's error, malformed params are `invalid_params`, and no answer in time is
+  `internal_error`. The validated params are what is forwarded, and a `channel` that differs from
+  `session` is refused. A node that drops or a surface that
   disconnects fails the request, as for any node-to-surface request, and `request_timeout` bounds it.
   `tests/test_client_extension_relay.py`.
 

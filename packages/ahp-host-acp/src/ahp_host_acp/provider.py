@@ -273,6 +273,7 @@ class AgentSpec:
     #: state. The standard kinds this adapter translates (messages, thoughts, tool calls, plans,
     #: usage, options and the rest) are never forwarded this way; one it does not use
     #: (`notice`, say) is. Not part of a snapshot or a replay for a client that never opted in.
+    #: Its own `_meta` is screened like the rest: dropped unless `forward_agent_meta` is on.
     #: Empty (the default): none.
     forward_update_prefixes: tuple[str, ...] = ()
 
@@ -1255,20 +1256,28 @@ class AcpSession:
         elif isinstance(event, AcpToolCall | AcpToolCallUpdate):
             await self._on_tool_call(chat, event.raw, sink)
         elif self._forwards(event.raw) and isinstance(sink, ReportsAgentMeta):
-            await sink.agent_update(event.raw)
+            update = {k: v for k, v in event.raw.items() if k != "_meta"}
+            if meta := self._from_agent(event.raw, event.raw.get("_meta")):
+                update["_meta"] = meta
+            await sink.agent_update(update)
         else:
             # A kind this provider has no use for, a user-message replay, or an
             # update missing a field its kind requires.
             log.debug("ignoring session update %s", getattr(event, "kind", type(event).__name__))
 
-    def _meta_kwarg(self, call: ToolCall) -> dict[str, Any]:
+    def _meta_kwarg(
+        self, call: ToolCall, sink: TurnSink, kind: str = "tool_call"
+    ) -> dict[str, Any]:
         """``{"meta": ...}`` for a sink call if *call*'s `_meta` may go on, else ``{}``.
 
-        A keyword only when there is something to pass, as `result_metadata` is: a sink written
-        before this had no such keyword.
+        A keyword only when there is something to pass, and only for a sink that implements
+        `ReportsAgentMeta`: a sink written before this had no such keyword. *kind* is the
+        update kind the filter sees.
         """
+        if not isinstance(sink, ReportsAgentMeta):
+            return {}
         screened = screen(
-            f"{UPDATE_PREFIX}tool_call",
+            f"{UPDATE_PREFIX}{kind}",
             call.meta,
             self._spec.forward_agent_meta,
             self._spec.meta_filter,
@@ -1374,33 +1383,42 @@ class AcpSession:
         before_meta = dict(call.meta)
         call.merge(update)
         announced = call_id in chat.announced
-        await self._announce(chat, call, sink)
+        kind = str(update.get("sessionUpdate") or "tool_call_update")
+        await self._announce(chat, call, sink, kind)
         if call.finished:
-            await self._complete(chat, call, sink)
+            await self._complete(chat, call, sink, kind)
             return
         if "content" in update:
             self._note_diffs(chat, call)
         if call.progress_line() != before:
             await sink.tool_call_delta(
-                call_id, invocation_message=call.progress_line(), **self._meta_kwarg(call)
+                call_id,
+                invocation_message=call.progress_line(),
+                **self._meta_kwarg(call, sink, kind),
             )
-        elif announced and call.meta != before_meta and (extra := self._meta_kwarg(call)):
+        elif (
+            announced and call.meta != before_meta and (extra := self._meta_kwarg(call, sink, kind))
+        ):
             # Only its `_meta` moved: publish the call's merged `_meta` with the line it has.
             await sink.tool_call_delta(call_id, invocation_message=call.progress_line(), **extra)
         if "content" in update and call.content:
             await sink.tool_call_output(call_id, text_of(call.content))
 
-    async def _announce(self, chat: _Chat, call: ToolCall, sink: TurnSink) -> None:
+    async def _announce(
+        self, chat: _Chat, call: ToolCall, sink: TurnSink, kind: str = "tool_call"
+    ) -> None:
         if call.call_id in chat.announced:
             return
         chat.announced.add(call.call_id)
-        extra = self._meta_kwarg(call)
+        extra = self._meta_kwarg(call, sink, kind)
         await sink.tool_call_started(
             call.call_id, call.name, call.raw_input, display_name=call.display_name, **extra
         )
         await sink.tool_call_delta(call.call_id, invocation_message=call.progress_line(), **extra)
 
-    async def _complete(self, chat: _Chat, call: ToolCall, sink: TurnSink) -> None:
+    async def _complete(
+        self, chat: _Chat, call: ToolCall, sink: TurnSink, kind: str = "tool_call_update"
+    ) -> None:
         """Finish a call. A completed edit's result carries a `fileEdit` per
         file -- the diff a client renders in the row -- in place of the text
         summary of the same diff."""
@@ -1428,7 +1446,7 @@ class AcpSession:
             {"result_metadata": call.result_metadata} if call.result_metadata is not None else {}
         )
         # Only to a sink that takes it: its `tool_call_completed` has the keyword.
-        if isinstance(sink, ReportsAgentMeta) and (meta := self._meta_kwarg(call)):
+        if meta := self._meta_kwarg(call, sink, kind):
             extra.update(meta)
         await sink.tool_call_completed(
             call.call_id,

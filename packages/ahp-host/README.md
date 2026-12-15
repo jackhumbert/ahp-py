@@ -877,8 +877,11 @@ says reaches every subscriber of the chat: relay it only as the embedder chose.
 ### A request's `_meta` for the provider
 
 `AgentSessionContext.meta` carries the `createSession` request's `_meta` to `create_session`, and the
-latest `subscribe` `_meta` of a client that may drive the session to `resume_session`. It is
-untrusted client input that the host only carries; a `view` grantee's is never kept. See the
+latest `subscribe` `_meta` of the session's owner (any client, when the session has no principal) to
+`resume_session`; it persists for the session and a later subscribe with no `_meta` clears nothing. A
+grantee's `subscribe` `_meta` is never kept, even a drive grantee's, whereas a message's own `_meta`
+may come from any client that may drive the session. It is untrusted client input that the host only
+carries. See the
 provider guide.
 
 ### Relaying an agent's extension requests to a client

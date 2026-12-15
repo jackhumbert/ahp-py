@@ -19,8 +19,9 @@
 - Security-relevant: an agent's `_meta` reaches every client of the chat, and clients render
   well-known keys (a tool call's terminal), so both are opt-in; `ahp-py/` keys are dropped from
   `_meta`, `meta_filter` sees every `_meta` as `session/update:<kind>` or `session/prompt:result`,
-  and a sink that is not a `ReportsAgentMeta` gets none of the message or result `_meta` and no
-  updates. `tests/test_acp_agent_updates.py`.
+  and a sink that is not a `ReportsAgentMeta` gets none of the tool call, message or result `_meta`
+  and no updates. A forwarded update's own `_meta` is screened the same way (dropped unless
+  `forward_agent_meta` is on, then through `meta_filter`). `tests/test_acp_agent_updates.py`.
 
 ### Added — forwarding a client's `_meta` to the agent
 

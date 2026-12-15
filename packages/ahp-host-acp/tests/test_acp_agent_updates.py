@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from ahp_client import AgentUpdate, Client, Delta, Reasoning, TurnCompleted, connect
 from ahp_host import Host, LoopbackSingleUserPolicy
+from ahp_host.provider.base import ReportsAgentMeta, UserMessage
 from ahp_protocol.channels import ROOT_URI
 from ahp_protocol.ext.agent_update import AGENT_UPDATE, AGENT_UPDATES_CAPABILITY
 from ahp_protocol.transport import memory_pair
@@ -20,7 +21,7 @@ from ahp_host_acp.config import ConfigError
 from ahp_host_acp.provider import AcpProvider, AgentSpec
 from ahp_host_acp.roots import Roots
 
-from .fakes import FAKE_AGENT
+from .fakes import FAKE_AGENT, RecordingSink, context
 from .hosting import Wire, open_session, run_turn, shut, state
 from .hosting import connect as raw_connect
 
@@ -127,12 +128,72 @@ async def test_an_update_kind_by_prefix_reaches_an_opted_in_cand_changes_no_stat
         await host.aclose()
     [forwarded] = [e for e in events if isinstance(e, AgentUpdate)]
     assert forwarded.kind == "_acme/progress"
-    assert forwarded.update == {"sessionUpdate": "_acme/progress", "done": 3, "_meta": {"p": 1}}
+    # The update's `_meta` is the agent's: it goes on only when `forward_agent_meta` is on.
+    assert forwarded.update == {"sessionUpdate": "_acme/progress", "done": 3}
     assert forwarded.turn_id == hosted["turns"][-1]["id"]
     # A kind outside the prefix is dropped; nothing the update said is in the chat's state.
     assert "_other/note" not in str(hosted)
     assert "progress" not in str(hosted)
     assert mirrored == hosted
+
+
+async def test_a_forwarded_updates_meta_respects_the_filter(tmp_path: Path) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def meta_filter(method: str, meta: dict[str, Any]) -> dict[str, Any]:
+        seen.append((method, dict(meta)))
+        return {"kept": meta["p"]} if method == "session/update:_acme/progress" else meta
+
+    host = Host(
+        _provider(
+            tmp_path,
+            forward_update_prefixes=("_acme/",),
+            forward_agent_meta=True,
+            meta_filter=meta_filter,
+        ),
+        LoopbackSingleUserPolicy(),
+    )
+    try:
+        async with _client(host, tmp_path, agent_updates=True) as (_c, chat):
+            events = await _events(chat, "agentmeta")
+    finally:
+        await host.aclose()
+    [forwarded] = [e for e in events if isinstance(e, AgentUpdate)]
+    assert forwarded.update["_meta"] == {"kept": 1}
+    assert ("session/update:_acme/progress", {"p": 1}) in seen
+
+
+class _MetaSink(RecordingSink):
+    """A sink that takes a tool call's `meta` but is not a `ReportsAgentMeta` (no agent_update)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.metas: list[Any] = []
+
+    async def tool_call_started(self, call_id: str, name: str, *args: Any, **kwargs: Any) -> None:
+        self.metas.append(("started", kwargs.get("meta")))
+        await super().tool_call_started(call_id, name, *args, **kwargs)
+
+    async def tool_call_delta(self, call_id: str, *args: Any, **kwargs: Any) -> None:
+        self.metas.append(("delta", kwargs.get("meta")))
+        await super().tool_call_delta(call_id, *args, **kwargs)
+
+
+async def test_a_sink_without_reports_agent_meta_gets_none_of_the_agents_meta(
+    tmp_path: Path,
+) -> None:
+    session = await _provider(tmp_path, forward_agent_meta=True).create_session(
+        context(tmp_path / "ws")
+    )
+    sink = _MetaSink()
+    try:
+        await session.send_user_message(UserMessage(text="agentmeta"), sink)
+    finally:
+        await session.aclose()
+    assert not isinstance(sink, ReportsAgentMeta)
+    assert any(kind == "started" for kind, _ in sink.metas)
+    assert all(meta is None for _, meta in sink.metas)
+    assert sink.result_metadata.get("mc1") is None
 
 
 async def test_a_cthat_did_not_opt_in_is_never_sent_an_update(tmp_path: Path) -> None:

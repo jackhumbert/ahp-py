@@ -2103,18 +2103,29 @@ class _SurfaceConnection:
         node = self.nodes.get(node_id)
         return node.path_root if node is not None else None
 
-    def _check_client_extension(self, node_id: str, params: Mapping[str, Any]) -> None:
+    def _check_client_extension(self, node_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
         """Refuse a node's `ahp-py/clientExtension` unless this surface may answer it.
 
         The node picks the client itself, but a node is not trusted to: what an agent sent
         reaches the surface, and the surface's answer steers that agent. So the surface is
         asked only when the session is one of this node's, this surface holds a subscription
         to it through this node, the method is under a prefix this surface advertised, and the
-        session may be driven here (`_check_run_access`). Each refusal is `-32009`, which the
-        node hands the agent as the client's error.
+        session is not another principal's run (`_check_run_access`, which checks run ownership
+        only: whether the caller may drive or only view it is enforced on the node). A refusal is
+        `-32009`, which the node hands the agent as the client's error; params that are malformed
+        are `invalid_params`, and no answer in time is `internal_error` (`_node_request`).
+
+        Returns the validated params, the ones to forward: a `channel` that is present and
+        differs from `session` is refused, so the surface never sees a channel other than the
+        one checked.
         """
         parsed = parse_client_extension(params)
         session = canonical_channel(parsed["session"])
+        channel = params.get("channel")
+        if channel is not None and (
+            not isinstance(channel, str) or canonical_channel(channel) != session
+        ):
+            raise invalid_params("channel must be the session")
         node = self.nodes.get(node_id)
         if (
             node is None
@@ -2126,11 +2137,12 @@ class _SurfaceConnection:
         if not matches(self.ext_prefixes, parsed["method"]):
             raise AhpError(_REFUSED, "this connection did not advertise that extension prefix")
         self._check_run_access(session, write=True)
+        return dict(parsed)
 
     async def _node_request(self, node_id: str, method: str, params: Mapping[str, Any]) -> Any:
         relayed = method == CLIENT_EXTENSION_METHOD
         if relayed:
-            self._check_client_extension(node_id, params)
+            params = self._check_client_extension(node_id, params)
         request_id = self.next_outbound_id
         self.next_outbound_id += 1
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()

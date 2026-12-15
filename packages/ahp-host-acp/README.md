@@ -399,7 +399,8 @@ and with a message (`Chat.prompt(meta=)`). With `forward_meta` (`AgentSpec.forwa
 config-file key too) the adapter passes it to the agent as `_meta`: `createSession`'s on
 `session/new`, the latest `subscribe` `_meta` of a client that may drive the session on
 `session/resume` or `session/load` when a restored session's agent is reopened, and the message's
-on `session/prompt`. A side chat's seed `_meta` wins a clash, a fork gets none, and a steering message
+on `session/prompt`. The `subscribe` `_meta` is the owner's only (a drive grantee's is not kept) and
+persists for the session; a message's `_meta` may come from any client that may drive it. A side chat's seed `_meta` wins a clash, a fork gets none, and a steering message
 sent with `steer_method` carries none.
 
 This is a security decision, so it is off by default: a client can set any key, including ones
@@ -429,15 +430,18 @@ published when an update changes only it); on `agent_message_chunk` and `agent_t
 reasoning part, so a client that joins later has none); and the `session/prompt` result's `_meta` as the
 `_meta` of `chat/turnComplete` (the later result wins a clash when steering follow-ups were sent).
 `user_message_chunk` has no place in AHP and is not carried. `ahp-py/` keys are dropped, and
-`meta_filter` sees the rest as `session/update:<kind>` or `session/prompt:result`.
+`meta_filter` sees the rest as `session/update:<kind>` or `session/prompt:result`; a tool call's is
+named for the update that carried it (`tool_call` or `tool_call_update`).
 
 `forward_update_prefixes` (a config-file key too) forwards a `sessionUpdate` kind this adapter does not
 translate, when it starts with a prefix, as the ahp-py action `ahp-py/chat/agentUpdate`
-(`{turnId, update}`, the agent's object as it came). It changes no state, is sent only to clients that
+(`{turnId, update}`, the agent's object as it came, except its `_meta`, which is screened like the
+rest: dropped unless `forward_agent_meta` is on, then through `meta_filter` as
+`session/update:<kind>`). It changes no state, is sent only to clients that
 advertised `ahp-py/agentUpdates` (`ahp_client`: `connect(agent_updates=True)`, which yields
 `AgentUpdate`), and is not in a snapshot. Both need a sink that implements
 `ahp_host.provider.base.ReportsAgentMeta`, as the host's own does; a wrapper that masks what a provider
-reports does not, so nothing passes through it.
+reports does not, so nothing passes through it: a tool call's `_meta` too goes only to such a sink.
 
 ## The reference agent
 

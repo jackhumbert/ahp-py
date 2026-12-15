@@ -233,6 +233,50 @@ async def test_malformed_params_are_invalid_params(rig: Rig, spy: _Spy) -> None:
         assert raised.value.code == -32602
 
 
+async def test_a_node_cannot_name_a_channel_other_than_the_session_it_was_checked_on(
+    rig: Rig, spy: _Spy
+) -> None:
+    seen: list[str] = []
+
+    async def handler(request: Any) -> Any:
+        seen.append(request.session)
+        return {}
+
+    async with (
+        _surface(rig, "s1", {"_acme/": handler}) as mine,
+        _surface(rig, "s2", {"_acme/": handler}) as other,
+    ):
+        held = await mine.create_session(provider="echo-one")
+        elsewhere = await other.create_session(provider="echo-one")
+        link = spy.links[("node-a", "s1")]
+        params = request_params(held.uri, "_acme/ask", {})
+        params["channel"] = elsewhere.uri
+        with pytest.raises(RpcError) as raised:
+            await link._answer(CLIENT_EXTENSION_METHOD, params)
+        assert raised.value.code == -32602
+    assert seen == []
+
+
+async def test_two_surfaces_on_one_node_are_asked_only_under_their_own_prefixes(
+    rig: Rig,
+) -> None:
+    async def other(request: Any) -> Any:
+        return {"by": "s2"}
+
+    async with (
+        _surface(rig, "s1", {"_acme/": _acme}) as first,
+        _surface(rig, "s2", {"_other/": other}) as second,
+    ):
+        session = await first.create_session(provider="echo-one")
+        await second.open_session(session.uri)
+        got_acme = await asyncio.wait_for(rig.relay(session.uri)("_acme/ask", {"q": 1}), 5)
+        got_other = await asyncio.wait_for(rig.relay(session.uri)("_other/ask", {}), 5)
+        with pytest.raises(NoRelayClientError):
+            await rig.relay(session.uri)("_third/ask", {})
+    assert got_acme == {"answered": {"q": 1}, "by": session.uri}
+    assert got_other == {"by": "s2"}
+
+
 async def test_prefixes_advertised_on_reconnect_take_effect(rig: Rig) -> None:
     async with _surface(rig, "s0", {"_acme/": _acme}) as creator:
         session = await creator.create_session(provider="echo-one")

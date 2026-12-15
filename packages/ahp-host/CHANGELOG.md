@@ -28,8 +28,9 @@ versions each release speaks.
 ### Added — a request's `_meta` reaches the provider (`AgentSessionContext.meta`)
 
 - `AgentSessionContext.meta` is the `_meta` of the `createSession` request for
-  `create_session`, and for `resume_session` the latest `subscribe` `_meta` of a client that may
-  drive the session. It is client-supplied and untrusted: the host carries it and decides nothing,
+  `create_session`, and for `resume_session` the latest `subscribe` `_meta` of the session's owner
+  (any client, for a session with no principal), which persists for the session; a prompt's `_meta`,
+  by contrast, may come from any drive grantee. It is client-supplied and untrusted: the host carries it and decides nothing,
   and providers that ignore it are unaffected. Security-relevant: a `subscribe` `_meta` is kept only
   from a connection the policy lets dispatch to the session and, for a session with a principal,
   that belongs to its owner, so a `view` grantee cannot put keys into an agent another user is
