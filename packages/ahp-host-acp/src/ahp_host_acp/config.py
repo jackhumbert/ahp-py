@@ -15,6 +15,8 @@
     # relay_host = "172.17.0.1"
     # Ask the agent for its options before each new session (starts it; see the README).
     # refresh_options = true
+    # Cancel a turn that runs longer than this many seconds and end it with an error.
+    # turn_timeout = 600
 
     [policy]                      # advisory tool policy; host_tools serves fs/* and terminal/*
     # host_tools = true
@@ -86,6 +88,7 @@ _KEYS = frozenset(
         "policy",
         "decline_feedback",
         "refresh_options",
+        "turn_timeout",
         "env",
         "models",
         "model_command",
@@ -128,6 +131,7 @@ class Settings:
     client_methods: bool = False
     decline_feedback: bool = True
     refresh_options: bool = False
+    turn_timeout: float | None = None
     verbose: bool = False
 
 
@@ -218,6 +222,15 @@ def _refresh_options(data: Mapping[str, Any]) -> bool:
     if not isinstance(value, bool):
         raise ConfigError("refresh_options must be true or false")
     return value
+
+
+def _turn_timeout(data: Mapping[str, Any]) -> float | None:
+    value = data.get("turn_timeout")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
+        raise ConfigError("turn_timeout must be a number of seconds greater than 0")
+    return float(value)
 
 
 def _relay_command(data: Mapping[str, Any]) -> tuple[str, ...] | None:
@@ -440,6 +453,7 @@ def load(args: argparse.Namespace) -> Settings:
         client_methods=client_methods,
         decline_feedback=_decline_feedback(data),
         refresh_options=_refresh_options(data),
+        turn_timeout=_turn_timeout(data),
         env=_strings(data, "env"),
         config_options=_option_values(data),
         mcp_servers=_mcp_servers(data),

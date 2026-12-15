@@ -86,6 +86,7 @@ from ahp_host_acp.config import (
     _relay_host,
     _roots_from_file,
     _strings,
+    _turn_timeout,
     read_config_file,
     roots_option,
 )
@@ -111,6 +112,7 @@ AGENT_OPTIONS = frozenset(
         "policy",
         "decline_feedback",
         "refresh_options",
+        "turn_timeout",
         "env",
         "models",
         "model_command",
@@ -160,6 +162,7 @@ def provider_from_options(options: Mapping[str, Any], roots: Roots, state_dir: P
             client_methods=client_methods,
             decline_feedback=_decline_feedback(options),
             refresh_options=_refresh_options(options),
+            turn_timeout=_turn_timeout(options),
             env=_strings(options, "env"),
             model_command=model_command,
             config_options=_option_values(options),

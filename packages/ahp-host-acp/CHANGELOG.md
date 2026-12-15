@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added — `turn_timeout`: a deadline for a turn
+
+- `turn_timeout` (config file, `acp` agent options, `AgentSpec.turn_timeout`; seconds, default none)
+  bounds a turn. When a user turn exceeds it the provider sends the agent `session/cancel`
+  (answering open permission requests as cancelled), shows calls the agent left open as failed
+  and ends the turn with an error that states the timeout (`errorType` `acp.turnTimeout`). The
+  chat stays usable: the next turn waits for the cancelled prompt to return, then runs. The
+  clock covers the whole prompt, user approvals included. `tests/test_acptimeout.py`.
+
 ### Added — images in the agent's reply
 
 - An `agent_message_chunk` carrying an image is shown in the chat as a `contentRef` part; it

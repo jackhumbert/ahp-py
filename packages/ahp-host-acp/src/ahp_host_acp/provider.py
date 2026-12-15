@@ -216,6 +216,12 @@ class AgentSpec:
     #: instead of offering what it reported last: see `AcpProvider.refresh_options`.
     #: Off by default, since asking starts the agent and opens a session in it.
     refresh_options: bool = False
+    #: Seconds a turn may run before the host gives up on it: it sends the agent
+    #: `session/cancel` and ends the turn with an error that says so. The session
+    #: stays usable for the next turn. Counted from the prompt's dispatch, so time
+    #: spent waiting for a user's answer to a permission request counts too.
+    #: `None` (the default) sets no deadline.
+    turn_timeout: float | None = None
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -1550,7 +1556,23 @@ class AcpSession:
             # Last, so the agent's first text block stays the user's message.
             blocks.append({"type": "text", "text": "\n".join(chat.declines)})
         try:
-            result = await self._prompt(conn, chat, blocks, meta=side.meta if side else None)
+            result = await asyncio.wait_for(
+                self._prompt(conn, chat, blocks, meta=side.meta if side else None),
+                self._spec.turn_timeout,
+            )
+        except TimeoutError:
+            # The prompt is still in flight and the agent has it. Cancelling settles
+            # the open permission requests and asks the agent to wind down; the next
+            # turn waits for the prompt to return (`_settle`).
+            del chat.declines[:sent_declines]
+            await self._cancel(chat)
+            await self._close_open_calls(chat, sink)
+            await sink.turn_failed(
+                f"The turn took longer than {_seconds(self._spec.turn_timeout)} and was "
+                "cancelled (turn_timeout).",
+                error_type="acp.turnTimeout",
+            )
+            return
         except asyncio.CancelledError:
             # The prompt was in flight (the agent has it); a cancel does not resend it.
             del chat.declines[:sent_declines]
@@ -1659,6 +1681,12 @@ class AcpSession:
             model=chat.applied_model,
             meta=meta or None,
         )
+
+
+def _seconds(value: float | None) -> str:
+    """A timeout in plain words: "30 seconds", "1.5 seconds", "1 second"."""
+    number = f"{value:g}" if value is not None else "?"
+    return f"{number} second" + ("" if number == "1" else "s")
 
 
 def _current_model(chat: _Chat) -> str | None:
