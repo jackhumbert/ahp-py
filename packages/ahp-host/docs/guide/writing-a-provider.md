@@ -294,7 +294,11 @@ you:
   one message at a time in the order it was typed (since 1.1.0 a chat can hold
   several); one you do not take runs as the next turn, ahead of the queue. The
   host refuses a client's edit or removal of a message once it has gone to
-  you, so you never have to un-hear one.
+  you, so you never have to un-hear one -- unless your session implements
+  `RetractsSteering.unsteer(chat_uri, message_id)`: then a client's removal of
+  a steering message you took, while the turn still runs, is put to you first,
+  and it succeeds only when you return `True` (you dropped it and will not act
+  on it).
 - **Worker chats take steering only.** A chat you open with `open_tool_chat`
   runs turns through `ProviderChat.run_turn`, never `send_user_message`, so the
   host refuses a client's `chat/turnStarted` or `queued` message there, refuses

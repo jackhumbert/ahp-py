@@ -42,6 +42,9 @@ The prompt text picks the behaviour:
                    secret and an `ahp-py/` key); reply ``{"chose": id, "meta": the result's _meta}``
 - ``steerable``    text "ready", then wait for a request `_acme/steer` and answer it; reply
                    ``steered: <text blocks of that request>`` and end the turn
+- ``retractable``  like ``steerable``, then wait for a request `_acme/retract`, answer
+                   `{"retracted": true}`, reply "retract answered" and end the turn
+- ``unretractable`` the same, answering `{"retracted": false}`
 - ``steererror``   the same, but answer it with an error (-32000 "not now"); reply "refused"
 - ``held F``       text "ready", then wait until the file F exists; reply "first done"
 - ``agentmeta``    updates that carry `_meta` and a vendor kind: a thought, a message, a tool call
@@ -503,6 +506,14 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
         else:
             send({"id": request["id"], "error": {"code": -32000, "message": "not now"}})
             text(session_id, "refused")
+        return {"stopReason": "end_turn"}
+    if words in ("retractable", "unretractable"):
+        text(session_id, "ready")
+        request = wait_for(lambda m: m.get("method") == "_acme/steer" and "id" in m)
+        send({"id": request["id"], "result": {}})
+        request = wait_for(lambda m: m.get("method") == "_acme/retract" and "id" in m)
+        send({"id": request["id"], "result": {"retracted": words == "retractable"}})
+        text(session_id, "retract answered")
         return {"stopReason": "end_turn"}
     if words.startswith("held "):
         text(session_id, "ready")

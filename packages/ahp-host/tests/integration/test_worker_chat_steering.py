@@ -38,6 +38,9 @@ class _Knobs:
     release: asyncio.Event = field(default_factory=asyncio.Event)
     opened: asyncio.Event = field(default_factory=asyncio.Event)
     worker: str = ""
+    #: What `unsteer` answers; ``None`` leaves the session without `unsteer`.
+    retract: bool | None = None
+    unsteered: list[str] = field(default_factory=list)
 
 
 class _WorkerSession(EchoSession):
@@ -72,17 +75,27 @@ class _WorkerSession(EchoSession):
         return "no steering today" if self._knobs.gate else None
 
 
+class _RetractingSession(_WorkerSession):
+    async def unsteer(self, chat_uri: str, message_id: str) -> bool:
+        self._knobs.unsteered.append(message_id)
+        return bool(self._knobs.retract)
+
+
 class _WorkerProvider(EchoProvider):
     def __init__(self, knobs: _Knobs) -> None:
         super().__init__()
         self._knobs = knobs
 
     async def create_session(self, context: AgentSessionContext) -> EchoSession:
-        return _WorkerSession(context, self._knobs)
+        if self._knobs.retract is None:
+            return _WorkerSession(context, self._knobs)
+        return _RetractingSession(context, self._knobs)
 
 
-async def _start(interactivity: str) -> tuple[Host, FakeClient, _Knobs]:
-    knobs = _Knobs(interactivity=interactivity)
+async def _start(
+    interactivity: str, retract: bool | None = None
+) -> tuple[Host, FakeClient, _Knobs]:
+    knobs = _Knobs(interactivity=interactivity, retract=retract)
     host = Host(_WorkerProvider(knobs), LoopbackSingleUserPolicy())
     client_transport, server_transport = memory_pair()
     task = asyncio.create_task(host.serve(server_transport))
@@ -230,4 +243,58 @@ async def test_steering_after_the_worker_turn_ended_is_refused() -> None:
         reason = await _rejection(client, knobs.worker, 2, _set("steering"))
         assert reason == "no turn is running in this worker chat to steer"
     finally:
+        await host.aclose()
+
+
+def _removed(kind: str = "steering") -> dict[str, Any]:
+    return {"type": "chat/pendingMessageRemoved", "kind": kind, "id": "m1"}
+
+
+async def _steer_and_remove(retract: bool | None) -> tuple[Any, _Knobs, dict[str, Any]]:
+    host, client, knobs = await _start("full", retract)
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(
+            lambda: (
+                bool(knobs.steered)
+                and not (host.sequencer.state_of(knobs.worker) or {}).get("queuedMessages")
+            ),
+            timeout=5.0,
+        )
+        reason = await _rejection(client, knobs.worker, 3, _removed())
+        return reason, knobs, host.sequencer.state_of(knobs.worker) or {}
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_removing_a_forwarded_steering_message_succeeds_when_the_agent_retracts() -> None:
+    reason, knobs, state = await _steer_and_remove(True)
+    assert reason is None
+    assert knobs.unsteered == ["m1"]
+    assert not state.get("queuedMessages")
+
+
+async def test_removing_a_forwarded_steering_message_fails_when_the_agent_used_it() -> None:
+    reason, knobs, _ = await _steer_and_remove(False)
+    assert knobs.unsteered == ["m1"]
+    assert reason is not None
+
+
+async def test_removing_a_forwarded_steering_message_is_refused_without_unsteer() -> None:
+    reason, knobs, _ = await _steer_and_remove(None)
+    assert knobs.unsteered == []
+    assert reason is not None
+
+
+async def test_a_retracted_message_cannot_be_retracted_twice() -> None:
+    host, client, knobs = await _start("full", True)
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        assert await _rejection(client, knobs.worker, 3, _removed()) is None
+        assert await _rejection(client, knobs.worker, 4, _removed()) is not None
+        assert knobs.unsteered == ["m1"]
+    finally:
+        knobs.release.set()
         await host.aclose()

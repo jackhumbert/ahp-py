@@ -10,6 +10,16 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — a client can remove a steering message already handed to the agent (`RetractsSteering`)
+
+- New optional protocol `RetractsSteering` with `async unsteer(chat_uri, message_id) -> bool`,
+  detected with `isinstance` like `GatesSteering`. The host remembers, per chat and until the turn
+  ends, each steering message it handed to such a session. When a client removes one
+  (`chat/pendingMessageRemoved`, kind `steering`) the host asks `unsteer` first: `True` accepts the
+  removal (the message is forgotten, and a run delivering it is cancelled); `False`, an exception or
+  a session without `unsteer` refuses it as a message already delivered, as before.
+  `tests/integration/test_worker_chat_steering.py`.
+
 ### Added — a steering message's pending-entry id reaches the provider
 
 - `SteersTurns.steer` takes an optional keyword `message_id`: the id of the `chat/pendingMessageSet`

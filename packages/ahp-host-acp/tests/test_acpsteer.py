@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from ahp_host.provider.base import SteersTurns, UserMessage
@@ -19,11 +20,18 @@ from .fakes import FAKE_AGENT, RecordingSink, context
 CHAT = "ahp-chat:/1"
 
 
-async def _session(tmp_path: Path, steer_method: str | None) -> tuple[AcpSession, Path]:
+async def _session(
+    tmp_path: Path, steer_method: str | None, retract_method: str | None = None
+) -> tuple[AcpSession, Path]:
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
     log = tmp_path / "log"
-    spec = AgentSpec(FAKE_AGENT, env={"FAKE_ACP_LOG": str(log)}, steer_method=steer_method)
+    spec = AgentSpec(
+        FAKE_AGENT,
+        env={"FAKE_ACP_LOG": str(log)},
+        steer_method=steer_method,
+        retract_method=retract_method,
+    )
     return await AcpProvider(ws, spec).create_session(context(ws)), log
 
 
@@ -175,6 +183,18 @@ def test_steer_method_option_is_validated(tmp_path: Path) -> None:
             provider_from_options({"command": ["agent"], "steer_method": bad}, roots, tmp_path)
 
 
+def test_retract_method_option_is_validated(tmp_path: Path) -> None:
+    roots = Roots((tmp_path,))
+    provider = provider_from_options(
+        {"command": ["agent"], "retract_method": "_vendor/retract"}, roots, tmp_path
+    )
+    assert isinstance(provider, AcpProvider)
+    assert provider.spec.retract_method == "_vendor/retract"
+    for bad in ("", "  ", 5, ["_x"]):
+        with pytest.raises(ConfigError):
+            provider_from_options({"command": ["agent"], "retract_method": bad}, roots, tmp_path)
+
+
 async def test_queued_follow_ups_are_reported_when_the_turn_task_is_cancelled(
     tmp_path: Path,
 ) -> None:
@@ -207,3 +227,62 @@ async def test_queued_follow_ups_are_reported_when_the_session_closes(tmp_path: 
     finally:
         release.write_text("go")
         await asyncio.wait({turn}, timeout=10)
+
+
+async def _steer_then_unsteer(
+    tmp_path: Path, words: str, retract_method: str | None
+) -> tuple[bool, bool, list[dict[str, Any]], str]:
+    session, log = await _session(tmp_path, "_acme/steer", retract_method)
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text=words), sink))
+    try:
+        await _ready(sink)
+        taken = await session.steer(
+            CHAT, UserMessage(text="go left", chat_uri=CHAT), message_id="m1"
+        )
+        retracted = await asyncio.wait_for(session.unsteer(CHAT, "m1"), timeout=10)
+        if retract_method is None:
+            turn.cancel()
+        else:
+            await asyncio.wait_for(turn, timeout=10)
+    finally:
+        await session.aclose()
+    sent = [json.loads(x) for x in log.read_text().splitlines()]
+    return taken, retracted, [x for x in sent if x["method"] == "_acme/retract"], _text(sink)
+
+
+async def test_an_agent_that_retracts_removes_the_message(tmp_path: Path) -> None:
+    taken, retracted, requests, _ = await _steer_then_unsteer(
+        tmp_path, "retractable", "_acme/retract"
+    )
+    assert taken is True
+    assert retracted is True
+    [request] = requests
+    assert request["params"]["messageId"] == "m1"
+    assert request["params"]["sessionId"]
+    assert set(request["params"]) == {"sessionId", "messageId"}
+
+
+async def test_an_agent_that_already_used_the_message_does_not_retract(tmp_path: Path) -> None:
+    _, retracted, requests, _ = await _steer_then_unsteer(
+        tmp_path, "unretractable", "_acme/retract"
+    )
+    assert retracted is False
+    assert len(requests) == 1
+
+
+async def test_without_retract_method_nothing_is_sent_and_nothing_is_retracted(
+    tmp_path: Path,
+) -> None:
+    taken, retracted, requests, _ = await _steer_then_unsteer(tmp_path, "retractable", None)
+    assert taken is True
+    assert retracted is False
+    assert requests == []
+
+
+async def test_unsteer_without_a_running_turn_is_false(tmp_path: Path) -> None:
+    session, _ = await _session(tmp_path, "_acme/steer", "_acme/retract")
+    try:
+        assert await session.unsteer(CHAT, "m1") is False
+    finally:
+        await session.aclose()

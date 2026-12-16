@@ -242,6 +242,14 @@ class AgentSpec:
     #: is not lost: it runs as the next turn. `None` (the default): a steering
     #: message is queued and sent as the next `session/prompt` when the turn ends.
     steer_method: str | None = None
+    #: The JSON-RPC method that takes back a steering message already sent with
+    #: `steer_method`, when a client removes it while the turn still runs: a
+    #: request with `{"sessionId": <ACP session id>, "messageId": <id>}`. The
+    #: agent answers `{"retracted": <bool>}`: `true` if it dropped the message and
+    #: will not act on it, `false` if it already used it. Anything else, an error
+    #: or no `steer_method` counts as not retracted. `None` (the default): a
+    #: forwarded message cannot be taken back.
+    retract_method: str | None = None
     #: Method prefixes (each starting with `_`) of agent extension requests to relay to a
     #: client of the session when no `ext_handlers` entry answers them: see
     #: :meth:`AcpSession._relay_to_client`. The client opts in by advertising a matching
@@ -1772,6 +1780,30 @@ class AcpSession:
             )
             return False
         return True
+
+    async def unsteer(self, chat_uri: str, message_id: str) -> bool:
+        """`RetractsSteering`: ask the agent to drop a steering message it was sent.
+
+        Sends `AgentSpec.retract_method` with `{"sessionId", "messageId"}` and
+        answers whether the agent's result says `{"retracted": true}`. ``False``
+        when there is no `retract_method`, no turn is running on *chat_uri*, the
+        agent process is gone, the agent errors or answers anything else.
+        """
+        method = self._spec.retract_method
+        chat = self._chats.get(chat_uri)
+        if method is None or chat is None or chat.sink is None:
+            return False
+        conn = self._live(chat)
+        if conn is None:
+            return False
+        try:
+            result = await conn.request(
+                method, {"sessionId": chat.acp_session_id, "messageId": message_id}
+            )
+        except AcpError:
+            log.debug("the agent refused to retract a steering message", exc_info=True)
+            return False
+        return _mapping(result).get("retracted") is True
 
     def offers_host_tools(self) -> bool:
         """`ReturnsStructuredOutput`: every session has the relay (ACP requires stdio MCP)."""

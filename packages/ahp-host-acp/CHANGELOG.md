@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — `retract_method`: take back a steering message a client removes
+
+- `AgentSpec.retract_method` (config-file and `acp` option key `retract_method`, default `None`).
+  When a client removes a steering message that was already forwarded with `steer_method`, while the
+  turn still runs, the adapter sends that method as a request `{sessionId, messageId}`. The agent's
+  result `{"retracted": true}` means it dropped the message, so the removal succeeds for the client;
+  `{"retracted": false}`, an error or any other result means it was already used, and the removal
+  fails as before. `AcpSession.unsteer` implements ahp-host's `RetractsSteering`.
+  `tests/test_acpsteer.py`.
+
 ### Added — `messageId` in the steer request
 
 - A steering message sent with `steer_method` carries the pending entry's id as `messageId`, so the

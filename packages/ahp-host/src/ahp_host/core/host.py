@@ -229,6 +229,7 @@ from ahp_host.provider.base import (
     ResumableAgentProvider,
     ResumesOnRestore,
     ResumesTurns,
+    RetractsSteering,
     RunCredential,
     RunsModelResponses,
     SessionPublisher,
@@ -1974,6 +1975,11 @@ class _Session:
     #: the agent is offered it, so an edit racing the handoff is refused too,
     #: and a re-set of a consumed id cannot run the same input twice.
     handed_off: dict[str, set[str]] = field(default_factory=dict)
+    #: Per chat, the steering messages handed to an agent that `RetractsSteering`
+    #: during the running turn (id to the pending entry's kind-less message).
+    #: They have left the pending list, so a client removal finds them here, and
+    #: only a successful `unsteer` makes that removal stand. Cleared at turn end.
+    steered: dict[str, set[str]] = field(default_factory=dict)
     #: The principal of the connection that created the session (the policy's
     #: optional `principal_of`), persisted in the store's metadata. ``None`` for
     #: a session a provider opened, or under a policy with no such hook.
@@ -9384,6 +9390,9 @@ class Host:
             "clientSeq": client_seq if isinstance(client_seq, int) else 0,
         }
 
+        if await self._retract_steered(connection, channel, action):
+            await self._publish_dispatched(connection, channel, action, origin)
+            return
         rejection = self._validate_client_action(connection, channel, action)
         if rejection is not None:
             self._audit(
@@ -10618,6 +10627,43 @@ class Host:
             delivery.task = session.turns.get(channel)
             delivery.settle("started", started["turnId"], delivery.task)
 
+    async def _retract_steered(
+        self, connection: Connection, channel: str, action: Mapping[str, Any]
+    ) -> bool:
+        """Honour a client's removal of a steering message already handed to the agent.
+
+        Such a message has left the pending list, so the ordinary validation
+        refuses its removal as delivered. When the agent can `unsteer` it and
+        does, the removal stands: it is published as accepted (the reducer finds
+        nothing left to remove) and the message is forgotten. Any other answer
+        returns ``False`` and the removal is validated, and refused, as before.
+        """
+        identifier = action.get("id")
+        if (
+            action.get("type") != "chat/pendingMessageRemoved"
+            or action.get("kind") != _PENDING_STEERING
+            or not isinstance(identifier, str)
+        ):
+            return False
+        session = self._session_for(channel)
+        if session is None or identifier not in session.steered.get(channel, ()):
+            return False
+        agent = self._agent_for(session, channel)
+        if not isinstance(agent, RetractsSteering):
+            return False
+        try:
+            retracted = await agent.unsteer(channel, identifier)
+        except Exception:
+            _log.exception("retracting a steering message on %s failed", channel)
+            retracted = False
+        if not retracted:
+            return False
+        session.steered.get(channel, set()).discard(identifier)
+        withdrawn = self._deliveries.get(identifier)
+        if withdrawn is not None and withdrawn.chat_uri == channel:
+            withdrawn.settle("cancelled")
+        return True
+
     async def _steer(self, session: _Session, channel: str, entry: Mapping[str, Any]) -> bool:
         """Offer one steering message to the turn running on *channel*.
 
@@ -10661,6 +10707,8 @@ class Host:
             if isinstance(identifier, str):
                 handed_off.discard(identifier)
             return False
+        if isinstance(identifier, str) and isinstance(agent, RetractsSteering):
+            session.steered.setdefault(channel, set()).add(identifier)
         await self.sequencer.publish(
             channel,
             {"type": "chat/pendingMessageRemoved", "kind": _PENDING_STEERING, "id": identifier},
@@ -11075,6 +11123,7 @@ class Host:
             # while this frame still owns it.
             if session.runners.get(runner.channel) is runner:
                 del session.runners[runner.channel]
+            session.steered.pop(runner.channel, None)
             self._spawn(self._drain_queue(session, runner.channel))
             with contextlib.suppress(Exception):
                 await self._mirror_summary(session)

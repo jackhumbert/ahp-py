@@ -1244,6 +1244,23 @@ def steer_takes_message_id(steer: Callable[..., Any]) -> bool:
 
 
 @runtime_checkable
+class RetractsSteering(Protocol):
+    """An agent session that can take back a steering message it was handed.
+
+    The host removes a steering message from the chat's pending list once
+    `SteersTurns.steer` takes it, so a client's later
+    `chat/pendingMessageRemoved` for it would find nothing. For an agent
+    session with this method the host keeps the id of every message it handed
+    over while the turn runs and, when a client removes one, asks here first.
+    ``True`` means the agent dropped the message and will not act on it: the
+    removal succeeds. ``False`` (already used, unknown, the agent cannot) fails
+    the removal as for any message already delivered.
+    """
+
+    async def unsteer(self, chat_uri: str, message_id: str) -> bool: ...
+
+
+@runtime_checkable
 class GatesSteering(Protocol):
     """An agent session that can refuse a client's steering message up front.
 
