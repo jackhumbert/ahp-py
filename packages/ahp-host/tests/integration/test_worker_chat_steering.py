@@ -15,6 +15,8 @@ from ahp_protocol.channels import ROOT_URI
 from ahp_protocol.transport import memory_pair
 
 from ahp_host.core import Host, LoopbackSingleUserPolicy
+from ahp_host.core.policies import Grantee, OwnedSessionPolicy, principal_from_header
+from ahp_host.core.policy import Policy
 from ahp_host.provider import EchoProvider
 from ahp_host.provider.base import AgentSessionContext, TurnSink, UserMessage
 from ahp_host.provider.echo import EchoSession
@@ -41,6 +43,11 @@ class _Knobs:
     #: What `unsteer` answers; ``None`` leaves the session without `unsteer`.
     retract: bool | None = None
     unsteered: list[str] = field(default_factory=list)
+    #: `unsteer` waits for `proceed` (or for the host to give up) before answering.
+    stall: bool = False
+    fail: bool = False
+    asked: asyncio.Event = field(default_factory=asyncio.Event)
+    proceed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class _WorkerSession(EchoSession):
@@ -78,6 +85,11 @@ class _WorkerSession(EchoSession):
 class _RetractingSession(_WorkerSession):
     async def unsteer(self, chat_uri: str, message_id: str) -> bool:
         self._knobs.unsteered.append(message_id)
+        self._knobs.asked.set()
+        if self._knobs.fail:
+            raise RuntimeError("the agent broke")
+        if self._knobs.stall:
+            await self._knobs.proceed.wait()
         return bool(self._knobs.retract)
 
 
@@ -92,24 +104,33 @@ class _WorkerProvider(EchoProvider):
         return _RetractingSession(context, self._knobs)
 
 
-async def _start(
-    interactivity: str, retract: bool | None = None
-) -> tuple[Host, FakeClient, _Knobs]:
-    knobs = _Knobs(interactivity=interactivity, retract=retract)
-    host = Host(_WorkerProvider(knobs), LoopbackSingleUserPolicy())
+async def _connect(host: Host, client_id: str, user: str | None = None) -> FakeClient:
     client_transport, server_transport = memory_pair()
-    task = asyncio.create_task(host.serve(server_transport))
+    headers = {"x-user": user} if user else None
+    task = asyncio.create_task(host.serve(server_transport, headers=headers))
     client = FakeClient(client_transport)
     client.serve_task = task  # type: ignore[attr-defined]
     await client.request(
         "initialize",
         {
             "channel": ROOT_URI,
-            "clientId": "c1",
+            "clientId": client_id,
             "protocolVersions": ["1.0.0"],
             "initialSubscriptions": [ROOT_URI],
         },
     )
+    return client
+
+
+async def _start(
+    interactivity: str,
+    retract: bool | None = None,
+    policy: Policy | None = None,
+    user: str | None = None,
+) -> tuple[Host, FakeClient, _Knobs]:
+    knobs = _Knobs(interactivity=interactivity, retract=retract)
+    host = Host(_WorkerProvider(knobs), policy or LoopbackSingleUserPolicy())
+    client = await _connect(host, "c1", user)
     uri = "echo:/ws-1"
     await client.request("createSession", {"channel": uri, "provider": "echo"})
     await client.collect_until(
@@ -295,6 +316,122 @@ async def test_a_retracted_message_cannot_be_retracted_twice() -> None:
         assert await _rejection(client, knobs.worker, 3, _removed()) is None
         assert await _rejection(client, knobs.worker, 4, _removed()) is not None
         assert knobs.unsteered == ["m1"]
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+class _NoRemovals(OwnedSessionPolicy):
+    """Drivers may do everything except remove a pending message."""
+
+    def may_dispatch(self, info: Any, channel: str, action: Any) -> bool:
+        if action.get("type") == "chat/pendingMessageRemoved" and self.principal_of(info) == "dan":
+            return False
+        return super().may_dispatch(info, channel, action)
+
+
+async def test_only_a_client_allowed_to_remove_can_retract_a_forwarded_message() -> None:
+    policy = _NoRemovals(principal_from_header("x-user"))
+    host, owner, knobs = await _start("full", True, policy, "alice")
+    try:
+        policy.grant("echo:/ws-1", Grantee("principal", "vic"), "view")
+        policy.grant("echo:/ws-1", Grantee("principal", "dan"), "drive")
+        viewer = await _connect(host, "c2", "vic")
+        driver = await _connect(host, "c3", "dan")
+        for other in (viewer, driver):
+            await other.request("subscribe", {"channel": knobs.worker})
+        assert await _rejection(owner, knobs.worker, 2, _set("steering")) is None
+        await owner.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        assert await _rejection(viewer, knobs.worker, 1, _removed()) is not None
+        assert await _rejection(driver, knobs.worker, 1, _removed()) is not None
+        assert knobs.unsteered == []
+        assert await _rejection(owner, knobs.worker, 3, _removed()) is None
+        assert knobs.unsteered == ["m1"]
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_a_removal_the_agent_never_answers_is_refused_and_can_be_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ahp_host.core.host._UNSTEER_TIMEOUT", 0.05)
+    host, client, knobs = await _start("full", True)
+    knobs.stall = True
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        reason = await _rejection(client, knobs.worker, 3, _removed())
+        assert reason is not None
+        assert "in time" in reason
+        knobs.stall = False
+        assert await _rejection(client, knobs.worker, 4, _removed()) is None
+        assert knobs.unsteered == ["m1", "m1"]
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_two_removals_of_one_forwarded_message_ask_the_agent_once() -> None:
+    host, client, knobs = await _start("full", True)
+    knobs.stall = True
+    try:
+        other = await _connect(host, "c2")
+        await other.request("subscribe", {"channel": knobs.worker})
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        first = asyncio.create_task(_rejection(client, knobs.worker, 3, _removed()))
+        await asyncio.wait_for(knobs.asked.wait(), 5)
+        assert await _rejection(other, knobs.worker, 1, _removed()) is not None
+        knobs.stall = False
+        knobs.proceed.set()
+        assert await first is None
+        assert knobs.unsteered == ["m1"]
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_a_refused_retraction_keeps_the_message_retractable() -> None:
+    host, client, knobs = await _start("full", False)
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        assert await _rejection(client, knobs.worker, 3, _removed()) is not None
+        knobs.retract = True
+        assert await _rejection(client, knobs.worker, 4, _removed()) is None
+        assert knobs.unsteered == ["m1", "m1"]
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_a_raising_agent_leaves_the_message_retractable() -> None:
+    host, client, knobs = await _start("full", True)
+    knobs.fail = True
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        assert await _rejection(client, knobs.worker, 3, _removed()) is not None
+        knobs.fail = False
+        assert await _rejection(client, knobs.worker, 4, _removed()) is None
+    finally:
+        knobs.release.set()
+        await host.aclose()
+
+
+async def test_without_unsteer_a_delivered_message_is_refused_as_it_always_was() -> None:
+    host, client, knobs = await _start("full", None)
+    try:
+        assert await _rejection(client, knobs.worker, 2, _set("steering")) is None
+        await client.collect_until(lambda: bool(knobs.steered), timeout=5.0)
+        reason = await _rejection(client, knobs.worker, 3, _removed())
+        assert reason == "that pending message was already delivered to the agent"
+        assert not any(host._sessions["echo:/ws-1"].steered.values())
+        unknown = {"type": "chat/pendingMessageRemoved", "kind": "steering", "id": "nope"}
+        assert await _rejection(client, knobs.worker, 4, unknown) == (
+            "no pending message with that id and kind"
+        )
     finally:
         knobs.release.set()
         await host.aclose()

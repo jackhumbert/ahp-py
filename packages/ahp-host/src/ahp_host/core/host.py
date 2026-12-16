@@ -412,6 +412,9 @@ _MESSAGE_ACTIONS: Final = frozenset({"chat/turnStarted", "chat/pendingMessageSet
 
 #: `PendingMessageKind`. An entry with no kind is queued (1.1.0).
 _PENDING_STEERING: Final = "steering"
+_ALREADY_DELIVERED: Final = "that pending message was already delivered to the agent"
+#: Seconds an agent has to answer `unsteer` before the removal is refused.
+_UNSTEER_TIMEOUT: Final = 30.0
 _PENDING_QUEUED: Final = "queued"
 
 #: Client-dispatchable, and both name a request the host is suspended on.
@@ -8117,7 +8120,7 @@ class Host:
             and session is not None
             and identifier in session.handed_off.get(channel, ())
         ):
-            return "that pending message was already delivered to the agent"
+            return _ALREADY_DELIVERED
         if action.get("type") == "chat/pendingMessageRemoved" and not any(
             entry_kind == kind and js.strict_equal(entry.get("id"), identifier)
             for entry_kind, entry in _pending_entries(state)
@@ -9392,10 +9395,14 @@ class Host:
             "clientSeq": client_seq if isinstance(client_seq, int) else 0,
         }
 
-        if await self._retract_steered(connection, channel, action):
-            await self._publish_dispatched(connection, channel, action, origin)
-            return
         rejection = self._validate_client_action(connection, channel, action)
+        retracted = False
+        if rejection == _ALREADY_DELIVERED:
+            # Everything else (policy, viewer, owner, kind) has passed: only the
+            # "already delivered" refusal is open to an agent that can take the
+            # message back.
+            rejection = await self._retract_steered(channel, action, rejection)
+            retracted = rejection is None
         if rejection is not None:
             self._audit(
                 "action.rejected",
@@ -9406,6 +9413,9 @@ class Host:
                 detail={"action": action.get("type")},
             )
             await self._publish_dispatched(connection, channel, action, origin, rejection)
+            return
+        if retracted:
+            await self._publish_dispatched(connection, channel, action, origin)
             return
         message = action.get("message")
         if action.get("type") in _MESSAGE_ACTIONS and isinstance(message, Mapping):
@@ -10676,15 +10686,18 @@ class Host:
             delivery.settle("started", started["turnId"], delivery.task)
 
     async def _retract_steered(
-        self, connection: Connection, channel: str, action: Mapping[str, Any]
-    ) -> bool:
+        self, channel: str, action: Mapping[str, Any], refused: str
+    ) -> str | None:
         """Honour a client's removal of a steering message already handed to the agent.
 
-        Such a message has left the pending list, so the ordinary validation
-        refuses its removal as delivered. When the agent can `unsteer` it and
-        does, the removal stands: it is published as accepted (the reducer finds
-        nothing left to remove) and the message is forgotten. Any other answer
-        returns ``False`` and the removal is validated, and refused, as before.
+        Called only for a removal that passed every other check and was refused
+        as delivered (*refused*): such a message has left the pending list.
+        When the agent can `unsteer` it and does, the removal stands (``None``:
+        it is published as accepted, the reducer finds nothing left to remove)
+        and the message is forgotten. Otherwise the reason to reject with is
+        returned. The id is taken out of `steered` while the agent is asked, so
+        a second removal of it cannot ask again, and put back unless the agent
+        retracted it.
         """
         identifier = action.get("id")
         if (
@@ -10692,25 +10705,34 @@ class Host:
             or action.get("kind") != _PENDING_STEERING
             or not isinstance(identifier, str)
         ):
-            return False
+            return refused
         session = self._session_for(channel)
-        if session is None or identifier not in session.steered.get(channel, ()):
-            return False
+        steered = session.steered.get(channel) if session is not None else None
+        if session is None or steered is None or identifier not in steered:
+            return refused
         agent = self._agent_for(session, channel)
         if not isinstance(agent, RetractsSteering):
-            return False
+            return refused
+        steered.discard(identifier)
+        reason = refused
         try:
-            retracted = await agent.unsteer(channel, identifier)
+            retracted = await asyncio.wait_for(
+                agent.unsteer(channel, identifier), timeout=_UNSTEER_TIMEOUT
+            )
+        except TimeoutError:
+            _log.warning("retracting a steering message on %s timed out", channel)
+            retracted = False
+            reason = "the agent did not answer the removal in time"
         except Exception:
             _log.exception("retracting a steering message on %s failed", channel)
             retracted = False
         if not retracted:
-            return False
-        session.steered.get(channel, set()).discard(identifier)
+            steered.add(identifier)
+            return reason
         withdrawn = self._deliveries.get(identifier)
         if withdrawn is not None and withdrawn.chat_uri == channel:
             withdrawn.settle("cancelled")
-        return True
+        return None
 
     async def _steer(self, session: _Session, channel: str, entry: Mapping[str, Any]) -> bool:
         """Offer one steering message to the turn running on *channel*.
