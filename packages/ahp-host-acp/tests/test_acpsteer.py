@@ -286,3 +286,27 @@ async def test_unsteer_without_a_running_turn_is_false(tmp_path: Path) -> None:
         assert await session.unsteer(CHAT, "m1") is False
     finally:
         await session.aclose()
+
+
+async def test_a_stop_that_raced_the_prompt_does_not_send_queued_follow_ups(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    log = tmp_path / "log"
+    spec = AgentSpec(FAKE_AGENT, env={"FAKE_ACP_LOG": str(log)}, cancel_grace_s=0.5)
+    session = await AcpProvider(ws, spec).create_session(context(ws))
+    release = tmp_path / "release"
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text=f"held {release}"), sink))
+    try:
+        await _ready(sink)
+        assert await session.steer(CHAT, UserMessage(text="after", chat_uri=CHAT)) is True
+        assert await session.request_stop(CHAT) is True
+        release.write_text("go")  # the prompt still ends `end_turn`: the stop lost the race
+        await asyncio.wait_for(turn, timeout=10)
+    finally:
+        release.write_text("go")
+        await session.aclose()
+    assert _prompts(log) == [f"held {release}"]
+    assert any("queued steering" in str(e[1]) for e in sink.events if e[0] == "notice")

@@ -1743,7 +1743,9 @@ class AcpSession:
                 ok = await self._run_turn(conn, chat, message, sink, deadline)
                 # Follow-ups taken as steering are further prompts of the same AHP turn.
                 # The queue is read and acceptance closed with no `await` between.
-                while ok and chat.queued_steers:
+                # A stop that raced the prompt's `end_turn` must not start another prompt:
+                # nobody would cancel it. The rest is reported dropped below.
+                while ok and chat.queued_steers and not chat.stop_requested.is_set():
                     follow = dataclasses.replace(chat.queued_steers.pop(0), continues_turn=True)
                     ok = await self._run_turn(conn, chat, follow, sink, deadline)
                 chat.accepting_steers = False
