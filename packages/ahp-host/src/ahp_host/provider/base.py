@@ -13,6 +13,7 @@ against it is wire-dead today. Nothing about the agent runtimes changed.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol, runtime_checkable
@@ -1218,9 +1219,28 @@ class SteersTurns(Protocol):
     it -- only it -- from the chat and notes it in the transcript. ``False``
     (not mid-turn, not possible right now) leaves it and every later one
     pending, and the host runs it as the next turn once the chat is idle.
+
+    *message_id* is the id of the pending entry the message came from, the
+    client's own id for it, so an agent that reports delivery can name the
+    message the client queued. ``None`` when the entry has no string id. The
+    host passes it only to an implementation that takes the keyword, so one
+    written without it keeps working.
     """
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool: ...
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool: ...
+
+
+def steer_takes_message_id(steer: Callable[..., Any]) -> bool:
+    """Whether a provider's `steer` accepts the `message_id` keyword."""
+    try:
+        parameters = inspect.signature(steer).parameters
+    except (TypeError, ValueError):
+        return False
+    return "message_id" in parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+    )
 
 
 @runtime_checkable

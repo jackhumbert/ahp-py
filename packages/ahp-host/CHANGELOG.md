@@ -10,6 +10,13 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — a steering message's pending-entry id reaches the provider
+
+- `SteersTurns.steer` takes an optional keyword `message_id`: the id of the `chat/pendingMessageSet`
+  entry the message came from. The host passes it only to a `steer` that takes the keyword (see
+  `steer_takes_message_id`), so a provider written without it keeps working.
+  `tests/integration/test_worker_chat_steering.py`.
+
 ### Added — `_meta` on a tool confirmation, both ways
 
 - `ToolConfirmation.meta` is put on the `_meta` of `chat/toolCallReady`, merged over the call's own,

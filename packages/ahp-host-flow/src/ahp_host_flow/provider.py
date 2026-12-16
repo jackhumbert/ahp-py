@@ -33,6 +33,7 @@ from ahp_host.provider.base import (
     SessionDescription,
     SteersTurns,
     UserMessage,
+    steer_takes_message_id,
 )
 from ahp_host.provider.changes import OperationContext, OperationHandler
 from ahp_protocol.ext import flow
@@ -1602,7 +1603,9 @@ class FlowSession:
             return STEER_UNSUPPORTED.format(name=name)
         return None
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool:
         """Forward a steering message for a worker chat to its inner session."""
         if chat_uri not in self._worker_providers or self.steering_rejection(chat_uri) is not None:
             return False
@@ -1610,6 +1613,8 @@ class FlowSession:
         if not isinstance(inner, SteersTurns):
             return False
         try:
+            if message_id is not None and steer_takes_message_id(inner.steer):
+                return await inner.steer(chat_uri, message, message_id=message_id)
             return await inner.steer(chat_uri, message)
         except Exception:
             _log.warning("steering worker chat %s failed", chat_uri, exc_info=True)

@@ -238,6 +238,7 @@ from ahp_host.provider.base import (
     TurnSink,
     UpdatesAgentInfo,
     UserMessage,
+    steer_takes_message_id,
 )
 
 __all__ = ["Host", "HostInfo"]
@@ -10649,7 +10650,10 @@ class Host:
         )
         text = steering.text
         try:
-            taken = await agent.steer(channel, steering)
+            if isinstance(identifier, str) and steer_takes_message_id(agent.steer):
+                taken = await agent.steer(channel, steering, message_id=identifier)
+            else:
+                taken = await agent.steer(channel, steering)
         except Exception:
             _log.exception("steering %s failed", channel)
             taken = False

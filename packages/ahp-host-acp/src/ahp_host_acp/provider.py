@@ -1726,11 +1726,14 @@ class AcpSession:
         except Exception:  # the sink may be gone with the turn
             log.debug("could not report dropped steering messages", exc_info=True)
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool:
         """`SteersTurns`: take a message into the turn running on *chat_uri*.
 
         With `AgentSpec.steer_method` the message goes to the agent now, as that
-        request. Without it the message is queued and sent as the next
+        request, with *message_id* (the pending entry's id) as `messageId` when
+        there is one. Without it the message is queued and sent as the next
         `session/prompt` when the turn ends (a follow-up, not an interruption).
         ``False`` (no turn running, the turn is ending, the agent refused or the
         agent process is gone) leaves the message with the host, which runs it as
@@ -1753,10 +1756,14 @@ class AcpSession:
         builder = prompts.PromptBuilder(
             self._roots, _mapping(self._capabilities.get("promptCapabilities"))
         )
+        params: dict[str, Any] = {
+            "sessionId": chat.acp_session_id,
+            "prompt": builder.blocks(message),
+        }
+        if message_id is not None:
+            params["messageId"] = message_id
         try:
-            await conn.request(
-                method, {"sessionId": chat.acp_session_id, "prompt": builder.blocks(message)}
-            )
+            await conn.request(method, params)
         except AcpError as error:
             log.debug("the agent refused a steering message", exc_info=True)
             await sink.system_notification(

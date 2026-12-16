@@ -7,6 +7,7 @@ file edits, and the MCP servers a session is given.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -501,10 +502,16 @@ async def test_edits_become_the_sessions_changeset(tmp_path: Path, log: Path) ->
 
 @pytest.mark.parametrize("http", [False, True])
 async def test_configured_mcp_servers_are_given_to_the_agent(
-    tmp_path: Path, log: Path, http: bool
+    tmp_path: Path, log: Path, http: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    executable = bin_dir / "mcp-server-tool"
+    executable.write_text("#!/bin/sh\n")
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     servers = (
-        McpServer("local", command=(Path(sys.executable).name, "-m", "server"), env={"K": "v"}),
+        McpServer("local", command=(executable.name, "-m", "server"), env={"K": "v"}),
         McpServer("remote", transport="http", url="https://example.com/mcp", headers={"A": "b"}),
     )
     flags = ("MCP_HTTP",) if http else ()
@@ -518,7 +525,7 @@ async def test_configured_mcp_servers_are_given_to_the_agent(
     (opened,) = _logged(log, "session/new")
     local = opened["mcpServers"][0]
     assert local["name"] == "local"
-    assert Path(local["command"]).is_absolute()  # found on PATH: ACP wants a path
+    assert local["command"] == str(executable)  # found on PATH: ACP wants a path
     assert (local["args"], local["env"]) == (["-m", "server"], [{"name": "K", "value": "v"}])
     remote = [s for s in opened["mcpServers"] if s["name"] == "remote"]
     if http:

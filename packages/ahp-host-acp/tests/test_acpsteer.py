@@ -71,6 +71,30 @@ async def test_steer_method_sends_the_message_into_the_turn(tmp_path: Path) -> N
     assert request["params"]["prompt"] == [{"type": "text", "text": "go left"}]
 
 
+@pytest.mark.parametrize("message_id", ["m1", None])
+async def test_steer_request_carries_the_pending_entry_id(
+    tmp_path: Path, message_id: str | None
+) -> None:
+    session, log = await _session(tmp_path, "_acme/steer")
+    sink = RecordingSink()
+    turn = asyncio.create_task(session.send_user_message(UserMessage(text="steerable"), sink))
+    try:
+        await _ready(sink)
+        taken = await session.steer(
+            CHAT, UserMessage(text="go left", chat_uri=CHAT), message_id=message_id
+        )
+        await asyncio.wait_for(turn, timeout=10)
+    finally:
+        await session.aclose()
+    assert taken is True
+    sent = [json.loads(x) for x in log.read_text().splitlines()]
+    [request] = [x for x in sent if x["method"] == "_acme/steer"]
+    if message_id is None:
+        assert "messageId" not in request["params"]
+    else:
+        assert request["params"]["messageId"] == message_id
+
+
 async def test_an_agent_error_is_reported_and_the_turn_survives(tmp_path: Path) -> None:
     session, _ = await _session(tmp_path, "_acme/steer")
     sink = RecordingSink()

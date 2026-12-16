@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added — `messageId` in the steer request
+
+- A steering message sent with `steer_method` carries the pending entry's id as `messageId`, so the
+  agent can name the queued message it took. Steer params are `{sessionId, prompt, messageId?}`;
+  `messageId` is omitted when there is no id. `tests/test_acpsteer.py`.
+
+### Fixed — a test no longer depends on what is on `PATH`
+
+- `test_configured_mcp_servers_are_given_to_the_agent` puts its own executable on `PATH` instead of
+  relying on `python` being there.
+
 ### Added — an inline image's name reaches the agent
 
 - An inline `embeddedResource` image sent as an ACP `image` block now carries the attachment's `label`

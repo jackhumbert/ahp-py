@@ -34,6 +34,7 @@ class _Knobs:
     interactivity: str = "full"
     gate: bool = False
     steered: list[str] = field(default_factory=list)
+    steered_ids: list[str | None] = field(default_factory=list)
     release: asyncio.Event = field(default_factory=asyncio.Event)
     opened: asyncio.Event = field(default_factory=asyncio.Event)
     worker: str = ""
@@ -60,8 +61,11 @@ class _WorkerSession(EchoSession):
         await chat.run_turn("work", run)
         self._knobs.opened.set()
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool:
         self._knobs.steered.append(message.text)
+        self._knobs.steered_ids.append(message_id)
         return True
 
     def steering_rejection(self, chat_uri: str) -> str | None:
@@ -153,6 +157,7 @@ async def test_full_worker_chat_takes_steering() -> None:
             timeout=5.0,
         )
         assert knobs.steered == ["left"]
+        assert knobs.steered_ids == ["m1"]  # the pending entry's id reached the provider
         assert not (host.sequencer.state_of(knobs.worker) or {}).get("queuedMessages")
     finally:
         knobs.release.set()

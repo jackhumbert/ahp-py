@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed — `steer` accepts `message_id`
+
+- `steer` takes ahp-host's optional `message_id` keyword and ignores it.
+
 ### Added — one-off model calls (`ext-model-responses`)
 
 - The provider implements `RunsModelResponses`: `x-createModelResponse` is answered with one Claude

@@ -1378,11 +1378,14 @@ class ClaudeSession:
 
     # -- steering ------------------------------------------------------------
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool:
         """Send a message into the turn in flight (priority ``next``).
 
         Refused outside a turn, or once the turn has decided it is over; the
-        host then runs the message as the next turn instead.
+        host then runs the message as the next turn instead. *message_id* is not
+        used: the SDK takes its own message ids.
         """
         client = self._client
         text = message.text.strip()

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed — `message_id` is forwarded on a steered worker chat
+
+- `steer` takes ahp-host's optional `message_id` keyword and hands it to the worker's session when
+  that session's `steer` takes it.
+
 ### Added — `content_ref` passes through the sink wrappers
 
 - `MaskingSink` and `TurnTee` forward ahp-host's new `TurnSink.content_ref` after flushing
