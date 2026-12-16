@@ -52,9 +52,10 @@ class AskingSession(EchoSession):
         self.call_meta = call_meta
 
     async def send_user_message(self, message: UserMessage, sink: TurnSink) -> None:
-        await sink.tool_call_started(
-            "tc-1", "t", {}, **({"meta": {"own": 1}} if self.call_meta else {})
-        )
+        if self.call_meta:
+            await sink.tool_call_started("tc-1", "t", {}, meta={"own": 1})
+        else:
+            await sink.tool_call_started("tc-1", "t", {})
         self.provider.confirmation = await sink.confirm_tool_call(
             ToolConfirmation(
                 call_id="tc-1", name="t", invocation_message="run?", meta=self.provider.ask_meta
@@ -121,7 +122,7 @@ async def _asked(host: Host, owner: Wire, others: list[Wire]) -> str:
     assert await owner.until(lambda: state(host, _URI).get("lifecycle") == "ready")
     for wire in [owner, *others]:
         await wire.request("subscribe", {"channel": _URI})
-    chat = state(host, _URI)["defaultChat"]
+    chat: str = state(host, _URI)["defaultChat"]
     for wire in [owner, *others]:
         await wire.request("subscribe", {"channel": chat})
     await owner.dispatch(chat, turn_started("t1"))

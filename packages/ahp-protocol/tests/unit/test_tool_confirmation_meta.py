@@ -30,7 +30,8 @@ def _chat(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def _call(state: Any) -> dict[str, Any]:
-    return state["activeTurn"]["responseParts"][0]["toolCall"]
+    call: dict[str, Any] = state["activeTurn"]["responseParts"][0]["toolCall"]
+    return call
 
 
 def _ready(**extra: Any) -> dict[str, Any]:

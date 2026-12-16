@@ -265,7 +265,8 @@ async def _prompt_blocks(tmp_path: Path, caps: bool, *attachments: dict[str, Any
         for line in log.read_text().splitlines()
         if json.loads(line)["method"] == "session/prompt"
     ]
-    return sent["prompt"][1:]
+    blocks: list[Any] = sent["prompt"][1:]
+    return blocks
 
 
 def _shot(label: str) -> dict[str, Any]:
