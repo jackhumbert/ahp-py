@@ -57,6 +57,7 @@ tools and ignores `list_changed` keeps the set it first listed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import logging
 import os
@@ -1658,6 +1659,11 @@ class AcpSession:
                 )
             )
         except asyncio.CancelledError:
+            if chat.stop_requested.is_set():
+                # A stop keeps the turn running until the agent answers, so the
+                # question is withdrawn now rather than when the turn ends.
+                with contextlib.suppress(Exception):
+                    await sink.tool_call_confirmed(call_id, approved=False)
             return permissions.CANCELLED  # cancelled, or the turn ended while the prompt was open
         if self._spec.decline_feedback and not outcome.approved:
             declined_why = outcome.reason_message

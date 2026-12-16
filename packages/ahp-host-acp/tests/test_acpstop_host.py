@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -27,14 +28,14 @@ def _action_types(wire: Wire, chat: str) -> list[str]:
     ]
 
 
-async def _start_and_cancel(wire: Wire, chat: str) -> None:
+async def _start_and_cancel(wire: Wire, chat: str, scenario: str = "stopworking") -> None:
     await wire.dispatch(
         chat,
         {
             "type": "chat/turnStarted",
             "turnId": "t1",
             "startedAt": "1970-01-01T00:00:01.000Z",
-            "message": {"text": "stopworking", "origin": {"kind": "user"}},
+            "message": {"text": scenario, "origin": {"kind": "user"}},
         },
     )
 
@@ -96,3 +97,63 @@ async def test_with_cancel_grace_s_the_stop_is_rejected_then_the_host_cancels(
         assert completed  # the tool call that was running when the stop came finished
     finally:
         await shut(host, wire, serving)
+
+
+def _confirming(host: Host, uri: str) -> bool:
+    return any(
+        e.get("kind") == "toolConfirmation" for e in state(host, uri).get("inputNeeded") or []
+    )
+
+
+async def test_a_stop_during_a_permission_prompt_clears_it_and_waits_for_the_agent(
+    tmp_path: Path,
+) -> None:
+    host = Host(_provider(tmp_path, 30.0), LoopbackSingleUserPolicy())
+    wire, serving = await connect(host)
+    try:
+        uri = "acp:/s"
+        chat = await open_session(wire, uri, "acp")
+        await wire.dispatch(
+            chat,
+            {
+                "type": "chat/turnStarted",
+                "turnId": "t1",
+                "startedAt": "1970-01-01T00:00:01.000Z",
+                "message": {"text": "stopasking", "origin": {"kind": "user"}},
+            },
+        )
+        assert await wire.until(lambda: _confirming(host, uri))
+        await wire.dispatch(chat, {"type": "chat/turnCancelled", "turnId": "t1", "duration": 1})
+        assert await wire.until(lambda: state(host, uri).get("activity") == "Stopping")
+        assert await wire.until(lambda: not _confirming(host, uri))
+        assert state(host, chat).get("activeTurn") is not None, "the turn ended before the agent"
+        assert await wire.until(lambda: state(host, chat).get("activeTurn") is None, timeout=15)
+        [turn] = state(host, chat)["turns"]
+        assert turn["state"] == "cancelled"
+    finally:
+        await shut(host, wire, serving)
+
+
+async def test_a_client_leaving_during_stopping_still_ends_the_turn(tmp_path: Path) -> None:
+    host = Host(_provider(tmp_path, 30.0), LoopbackSingleUserPolicy())
+    wire, serving = await connect(host)
+    try:
+        chat = await open_session(wire, "acp:/s", "acp")
+        await _start_and_cancel(wire, chat)
+        assert await wire.until(lambda: bool(_rejections(wire)))
+        await wire.close()
+        serving.cancel()
+        assert await _until(lambda: state(host, chat).get("activeTurn") is None)
+        [turn] = state(host, chat)["turns"]
+        assert turn["state"] == "cancelled"
+    finally:
+        await shut(host, wire, serving)
+
+
+async def _until(ready: Any, timeout: float = 15.0) -> bool:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not ready():
+        if asyncio.get_running_loop().time() > deadline:
+            return False
+        await asyncio.sleep(0.01)
+    return True

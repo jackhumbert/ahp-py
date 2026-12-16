@@ -44,6 +44,8 @@ The prompt text picks the behaviour:
                    ``steered: <text blocks of that request>`` and end the turn
 - ``stopworking``  start a tool call and say "ready"; on `session/cancel` finish the call 0.3 s
                    later, then answer the prompt `cancelled`
+- ``stopasking``   ask permission for a call and wait for the answer; the cancel settles it as
+                   `cancelled`, then the agent winds down for 1 s and answers `cancelled`
 - ``stopsilent``   the same, but never answer the prompt after `session/cancel`
 - ``retractable``  like ``steerable``, then wait for a request `_acme/retract`, answer
                    `{"retracted": true}`, reply "retract answered" and end the turn
@@ -679,6 +681,23 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
                 and m.get("params", {}).get("sessionId") == session_id
             )
         )
+        return {"stopReason": "cancelled"}
+    if words == "stopasking":
+        asked = {
+            "toolCallId": "ask1",
+            "title": "Run it",
+            "kind": "execute",
+            "status": "pending",
+            "rawInput": {"command": "true"},
+        }
+        update(session_id, {"sessionUpdate": "tool_call", **asked})
+        text(session_id, "ready")
+        reply = ask(
+            "session/request_permission",
+            {"sessionId": session_id, "toolCall": asked, "options": PERMISSION_OPTIONS},
+        )
+        log("permission_reply", reply.get("result"))
+        time.sleep(1.0)  # winding down after the cancel
         return {"stopReason": "cancelled"}
     if words in ("stopworking", "stopsilent"):
         update(
