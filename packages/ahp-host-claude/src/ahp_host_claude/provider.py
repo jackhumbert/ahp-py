@@ -2952,11 +2952,13 @@ class LocalClaudeSession(ClaudeSession):
                 return
         await super().send_user_message(message, sink)
 
-    async def steer(self, chat_uri: str, message: UserMessage) -> bool:
+    async def steer(
+        self, chat_uri: str, message: UserMessage, *, message_id: str | None = None
+    ) -> bool:
         target = self._existing(chat_uri) if self._parent is None else self
         if target is None:
             return False
-        return await ClaudeSession.steer(target, chat_uri, message)
+        return await ClaudeSession.steer(target, chat_uri, message, message_id=message_id)
 
     async def resume_turn(self, chat_uri: str, turn_id: str, sink: TurnSink) -> None:
         """Pick up a turn that failed on something transient (`ResumesTurns`).

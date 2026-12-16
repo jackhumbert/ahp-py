@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ahp_host.provider.base import AgentSessionContext, UserMessage
+from ahp_host.provider.base import AgentSessionContext, UserMessage, steer_takes_message_id
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
@@ -40,10 +40,12 @@ class _Steerer:
         self.session: ClaudeSession | None = None
         self.taken: list[bool] = []
 
-    def step(self, text: str) -> Any:
+    def step(self, text: str, message_id: str | None = None) -> Any:
         async def run(options: ClaudeAgentOptions) -> None:
             assert self.session is not None
-            self.taken.append(await self.session.steer("c", UserMessage(text=text)))
+            self.taken.append(
+                await self.session.steer("c", UserMessage(text=text), message_id=message_id)
+            )
 
         return run
 
@@ -67,7 +69,7 @@ async def test_a_steered_message_joins_the_turn(tmp_path: Path) -> None:
     provider, clients = _provider(
         tmp_path,
         [
-            steerer.step("and bananas"),
+            steerer.step("and bananas", "pending-1"),
             SdkUserMessage(content="and bananas"),  # the CLI's replay: taken in
             AssistantMessage(content=[TextBlock("done, with bananas")], model="m"),
             _result(),
@@ -75,6 +77,7 @@ async def test_a_steered_message_joins_the_turn(tmp_path: Path) -> None:
     )
     session = await provider.create_session(_context())
     steerer.session = session
+    assert steer_takes_message_id(session.steer)
     await session.send_user_message(UserMessage(text="go"), RecordingSink())
 
     assert steerer.taken == [True]
