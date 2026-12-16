@@ -53,6 +53,19 @@ on the node); otherwise `-32009` (malformed params are `invalid_params`, no answ
 is refused, and the agent's own `params` and the surface's result are relayed unchanged
 (`_check_client_extension`).
 
+On the node's host, the extension request is offered to a connection only if it is the session's active
+client as its own principal published it (a `clientId` is asserted and readable in `activeClients`, so it
+alone proves nothing) or a client of the session's owner.
+
+## Reserved `_meta`
+
+`ahp-py/` and `ahp-gateway/` (`RESERVED_META_PREFIXES` in `ahp_protocol.ext`) are keys this stack writes
+(`ahp-gateway/spawnedBy`, `ahp-gateway/failedNodes`). The host drops them from a client's `_meta` on every
+tool-call action (`chat/toolCallConfirmed`, `...Complete`, `...ResultConfirmed`, `...ContentChanged`) and
+never lets a client's null wipe the call's own; the ACP adapter drops them from client and agent `_meta`,
+before and after a configured filter. No reader trusts `ahp-gateway/spawnedBy` from a call, delta or
+message. `x-*` and vscode keys are other parties' namespaces and pass.
+
 ## Authentication
 
 `Gateway(authenticate=...)` is required. It receives a `ConnectionInfo`

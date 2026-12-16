@@ -10,6 +10,18 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Fixed — security: relay eligibility and tool-call `_meta` screening
+
+- `relay_to_client` counts a connection as the session's active client only when its principal
+  published that `activeClients` entry (the rule `_may_touch_active_client` uses). A drive grantee
+  that asserted the owner's readable `clientId` was asked, and could answer, the owner's agent's
+  extension requests.
+- The `_meta` screen on `chat/toolCallConfirmed` now covers `chat/toolCallComplete`,
+  `chat/toolCallResultConfirmed` and `chat/toolCallContentChanged` too: the
+  call's own `_meta` is kept, a client's reserved keys are dropped and a null never wipes. The
+  reducers still replace `_meta` verbatim.
+- The screen drops `ahp-gateway/` keys as well as `ahp-py/` (`RESERVED_META_PREFIXES`).
+
 ### Added — a stop the agent answers itself (`FinishesCancelledTurns`)
 
 - New optional protocol `FinishesCancelledTurns` with `async request_stop(chat_uri, reason) -> bool`.

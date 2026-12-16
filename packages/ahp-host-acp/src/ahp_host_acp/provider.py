@@ -1809,10 +1809,12 @@ class AcpSession:
         builder = prompts.PromptBuilder(
             self._roots, _mapping(self._capabilities.get("promptCapabilities"))
         )
-        params: dict[str, Any] = {
-            "sessionId": chat.acp_session_id,
-            "prompt": builder.blocks(message),
-        }
+        try:
+            blocks = builder.blocks(message)
+        except prompts.AttachmentRefusedError as error:
+            await sink.system_notification(f"{error} The message was not sent as steering.")
+            return False
+        params: dict[str, Any] = {"sessionId": chat.acp_session_id, "prompt": blocks}
         if message_id is not None:
             params["messageId"] = message_id
         try:
@@ -1962,7 +1964,12 @@ class AcpSession:
         builder = prompts.PromptBuilder(
             self._roots, _mapping(self._capabilities.get("promptCapabilities"))
         )
-        blocks = builder.blocks(message)
+        try:
+            blocks = builder.blocks(message)
+        except prompts.AttachmentRefusedError as error:
+            # Said to the person who attached it, never a silent drop.
+            await sink.turn_failed(str(error), error_type="acp.attachment")
+            return False
         seed, self._seed = (self._seed, None) if chat is self._default else (None, self._seed)
         if seed is not None:
             # After the message, like any other context: the message comes first.

@@ -106,13 +106,18 @@ def test_with_capabilities_content_is_embedded(tmp_path: Path) -> None:
     }
     assert (big["type"], big["size"]) == ("resource_link", MAX_EMBED + 1)
     assert binary["type"] == "resource_link"
-    assert image == {"type": "image", "data": _b64(b"x"), "mimeType": "image/png", "uri": "shot"}
+    assert image == {
+        "type": "image",
+        "data": _b64(b"x"),
+        "mimeType": "image/png",
+        "uri": "attachment:shot",
+    }
     assert plain["resource"] == {"uri": "attachment:a.txt", "mimeType": "text/plain", "text": "hi"}
     assert pdf["resource"]["blob"] == _b64(b"\xff")
 
 
 def test_a_served_image_reaches_an_image_agent_as_an_image(tmp_path: Path) -> None:
-    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n")
+    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     builder = PromptBuilder(Roots.single(tmp_path), {"image": True})
     blocks = builder.blocks(
         _message(
@@ -126,7 +131,7 @@ def test_a_served_image_reaches_an_image_agent_as_an_image(tmp_path: Path) -> No
     (block,) = blocks[1:]
     assert block == {
         "type": "image",
-        "data": _b64(b"\x89PNG\r\n"),
+        "data": _b64(b"\x89PNG\r\n\x1a\n"),
         "mimeType": "image/png",
         "uri": (tmp_path / "pic.png").as_uri(),
     }
@@ -150,7 +155,7 @@ def test_an_image_content_type_beats_a_name_that_does_not_say_so(tmp_path: Path)
 
 
 def test_an_image_is_still_a_link_for_an_agent_that_takes_none(tmp_path: Path) -> None:
-    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n")
+    (tmp_path / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     builder = PromptBuilder(Roots.single(tmp_path), {})
     blocks = builder.blocks(
         _message(
@@ -278,15 +283,27 @@ def _shot(label: str) -> dict[str, Any]:
     }
 
 
-async def test_an_agent_gets_a_named_inline_image_with_the_name_as_uri(tmp_path: Path) -> None:
+async def test_an_agent_gets_a_named_inline_image_with_an_attachment_uri(tmp_path: Path) -> None:
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     named = await _prompt_blocks(tmp_path / "a", True, _shot("shot.png"))
     assert named == [
-        {"type": "image", "data": _b64(b"x"), "mimeType": "image/png", "uri": "shot.png"}
+        {
+            "type": "image",
+            "data": _b64(b"x"),
+            "mimeType": "image/png",
+            "uri": "attachment:shot.png",
+        }
     ]
     plain = await _prompt_blocks(tmp_path / "b", True, _shot(""))
-    assert plain == [{"type": "image", "data": _b64(b"x"), "mimeType": "image/png"}]
+    assert plain == [
+        {
+            "type": "image",
+            "data": _b64(b"x"),
+            "mimeType": "image/png",
+            "uri": "attachment:attachment",
+        }
+    ]
 
 
 async def test_an_agent_without_image_support_gets_the_fallback(tmp_path: Path) -> None:
@@ -359,7 +376,7 @@ async def test_a_forked_session_continues_the_conversation(
         assert "**User:** what is 2+2?" in prompt[1]["text"]
 
 
-def test_a_named_inline_image_carries_its_name_as_the_uri() -> None:
+def test_a_named_inline_image_carries_its_name_in_an_attachment_uri() -> None:
     builder = PromptBuilder(Roots.single(Path(".")), {"image": True})
     named = {
         "type": "embeddedResource",
@@ -372,12 +389,13 @@ def test_a_named_inline_image_carries_its_name_as_the_uri() -> None:
         "type": "image",
         "data": _b64(b"x"),
         "mimeType": "image/png",
-        "uri": "shot.png",
+        "uri": "attachment:shot.png",
     }
     assert builder.blocks(_message(unnamed))[1] == {
         "type": "image",
         "data": _b64(b"x"),
         "mimeType": "image/png",
+        "uri": "attachment:attachment",
     }
 
 
@@ -392,3 +410,104 @@ def test_a_named_inline_image_for_an_agent_without_the_capability_falls_back() -
             "blob": _b64(b"\x89\xff"),
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("file:///etc/passwd", "passwd"),
+        ("../../etc/shadow", "shadow"),
+        ("..\\..\\win.ini", "win.ini"),
+        ("https://evil.example/a.png", "a.png"),
+        ("ok\x00\x1b[31m.png", "ok[31m.png"),
+        ("..", "attachment"),
+        ("", "attachment"),
+        ("n" * 500, "n" * prompts.MAX_NAME),
+    ],
+)
+def test_an_inline_images_uri_is_built_from_a_sanitised_name(label: str, name: str) -> None:
+    builder = PromptBuilder(Roots.single(Path(".")), {"image": True, "embeddedContext": True})
+    block = builder.blocks(_message(_shot(label)))[1]
+    assert block["uri"] == f"attachment:{name}"
+    text_block = builder.blocks(
+        _message({**_shot(label), "contentType": "text/plain", "data": _b64(b"hi")})
+    )[1]
+    assert text_block["resource"]["uri"] == f"attachment:{name}"
+
+
+def test_an_inline_attachment_over_the_cap_is_refused_with_a_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(prompts, "MAX_IMAGE", 4)
+    builder = PromptBuilder(Roots.single(Path(".")), RICH)
+    assert (
+        builder.blocks(_message({**_shot("ok.png"), "data": _b64(b"1234")}))[1]["type"] == "image"
+    )
+    with pytest.raises(prompts.AttachmentRefusedError, match=r"big\.png"):
+        builder.blocks(_message({**_shot("big.png"), "data": _b64(b"12345")}))
+
+
+async def test_an_oversized_inline_attachment_fails_the_turn_where_the_client_sees_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prompts, "MAX_IMAGE", 4)
+    provider = AcpProvider(
+        tmp_path, AgentSpec(FAKE_AGENT, env={"FAKE_ACP_STORE": str(tmp_path / "s")})
+    )
+    session = await provider.create_session(context(tmp_path))
+    sink = RecordingSink()
+    big = {**_shot("big.png"), "data": _b64(b"12345")}
+    try:
+        await session.send_user_message(_message(big), sink)
+    finally:
+        await session.aclose()
+    failed = [e for e in sink.events if e[0] == "failed"]
+    assert failed, sink.events
+    assert "big.png" in str(failed[0])
+
+
+def test_a_file_that_is_not_an_image_is_not_sent_as_one_whatever_the_client_says(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "secret.png").write_text("api_key=hunter2\n")
+    builder = PromptBuilder(Roots.single(tmp_path), {"image": True})
+    blocks = builder.blocks(
+        _message(
+            {
+                "type": "resource",
+                "label": "secret.png",
+                "uri": (tmp_path / "secret.png").as_uri(),
+                "contentType": "image/png",
+            }
+        )
+    )
+    (block,) = blocks[1:]
+    assert block["type"] == "resource_link"
+    assert "data" not in block
+
+
+@pytest.mark.parametrize(
+    ("head", "mime"),
+    [
+        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"\xff\xd8\xff\xe0", "image/jpeg"),
+        (b"GIF89a", "image/gif"),
+        (b"GIF87a", "image/gif"),
+        (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
+    ],
+)
+def test_a_real_image_is_sent_with_its_sniffed_type(tmp_path: Path, head: bytes, mime: str) -> None:
+    (tmp_path / "pic.dat").write_bytes(head + b"rest")
+    builder = PromptBuilder(Roots.single(tmp_path), {"image": True})
+    blocks = builder.blocks(
+        _message(
+            {
+                "type": "resource",
+                "label": "pic",
+                "uri": (tmp_path / "pic.dat").as_uri(),
+                "contentType": "image/png",  # mislabelled for the jpeg, gif and webp
+            }
+        )
+    )
+    (block,) = blocks[1:]
+    assert (block["type"], block["mimeType"]) == ("image", mime)

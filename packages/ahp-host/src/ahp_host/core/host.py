@@ -29,6 +29,7 @@ from typing import Any, Final
 
 from ahp_protocol import errors
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI, canonical_channel
+from ahp_protocol.ext import is_reserved_meta_key
 from ahp_protocol.ext.agent_update import AGENT_UPDATES_CAPABILITY
 from ahp_protocol.ext.client_ext import (
     CLIENT_EXTENSION_METHOD,
@@ -443,6 +444,16 @@ _CATALOGUE_TERMINAL_ACTIONS: Final = frozenset({"terminal/titleChanged", "termin
 #: server SHOULD reject this action if the dispatching client does not match the
 #: contributor's `clientId`."
 _TOOL_RESOLVING_ACTIONS: Final = frozenset({"chat/toolCallConfirmed", "chat/toolCallComplete"})
+
+#: Client-dispatchable actions whose reducers replace a tool call's `_meta` with the action's.
+_TOOL_CALL_META_ACTIONS: Final = frozenset(
+    {
+        "chat/toolCallConfirmed",
+        "chat/toolCallComplete",
+        "chat/toolCallResultConfirmed",
+        "chat/toolCallContentChanged",
+    }
+)
 
 #: Both halves of the active-client lifecycle. `Set` expands the plugins a
 #: client just published; `Removed` ends the tool calls it can no longer answer.
@@ -4537,6 +4548,7 @@ class Host:
         probe = {"type": "chat/turnCancelled"}
         session = self._sessions.get(session_uri)
         owner = session.principal if session is not None else None
+        publishers = session.active_publishers if session is not None else {}
         candidates = [
             connection
             for connection in list(self._connections)
@@ -4544,7 +4556,15 @@ class Host:
             and self.policy.may_dispatch(connection.info, session_uri, probe)
             # The session's active client, or a client of its owner: a drive grantee that is
             # not the active client is never asked, so it cannot answer for the owner's agent.
-            and (connection.client_id in active or self._principal_of(connection) == owner)
+            # `clientId` is asserted and not unique (it is readable in `activeClients`), so a
+            # connection is the active client only when its principal published that entry.
+            and (
+                (
+                    connection.client_id in active
+                    and publishers.get(connection.client_id) == self._principal_of(connection)
+                )
+                or self._principal_of(connection) == owner
+            )
         ]
         chosen = choose_client(candidates, method, active)
         if chosen is None:
@@ -9426,7 +9446,7 @@ class Host:
             if pinned is not message:
                 action = {**action, "message": pinned}
         answer_meta: dict[str, Any] | None = None
-        if action.get("type") == "chat/toolCallConfirmed" and "_meta" in action:
+        if action.get("type") in _TOOL_CALL_META_ACTIONS and "_meta" in action:
             action, answer_meta = self._screened_confirmation(channel, action)
         if (
             self._draining
@@ -9492,18 +9512,21 @@ class Host:
     def _screened_confirmation(
         self, channel: str, action: Mapping[str, Any]
     ) -> tuple[Mapping[str, Any], dict[str, Any] | None]:
-        """A client's `chat/toolCallConfirmed` with its `_meta` made safe to sequence.
+        """A client's tool-call action with its `_meta` made safe to sequence.
+
+        Every action of `_TOOL_CALL_META_ACTIONS` (`chat/toolCallConfirmed`, `...Complete`,
+        `...ResultConfirmed`, `...ContentChanged`) goes through here.
 
         The reducer replaces a call's `_meta` with the action's, and the result is state every
         subscriber sees and every replay carries. So the action is rewritten before it is
-        published: this library's ``ahp-py/`` keys are dropped from the client's keys, and the
-        call's own `_meta` (the agent's request keys, say) is kept and wins a clash, so a client
-        can neither hide nor fake what renderers read. Returns the action and the client's
-        screened keys alone, which are what the provider is given.
+        published: the reserved keys (`RESERVED_META_PREFIXES`) are dropped from the client's
+        keys, and the call's own `_meta` (the agent's request keys, say) is kept and wins a clash,
+        so a client can neither hide nor fake what renderers read. Returns the action and the
+        client's screened keys alone, which are what the provider is given.
         """
         raw = action.get("_meta")
         kept = (
-            {k: v for k, v in raw.items() if isinstance(k, str) and not k.startswith("ahp-py/")}
+            {k: v for k, v in raw.items() if isinstance(k, str) and not is_reserved_meta_key(k)}
             if isinstance(raw, Mapping)
             else {}
         )

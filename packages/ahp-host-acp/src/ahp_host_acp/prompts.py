@@ -51,6 +51,17 @@ MAX_EMBED: Final = 1024 * 1024
 #: Bytes of one inlined image.
 MAX_IMAGE: Final = 8 * 1024 * 1024
 
+#: Longest name an inline attachment's `attachment:` URI carries.
+MAX_NAME: Final = 128
+
+#: Leading bytes that make a file an image, whatever a client or its suffix says.
+_MAGIC: Final = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+)
+
 #: File extensions that say what a file is when its content type does not.
 IMAGE_TYPES: Final = {
     ".png": "image/png",
@@ -59,6 +70,35 @@ IMAGE_TYPES: Final = {
     ".gif": "image/gif",
     ".webp": "image/webp",
 }
+
+
+class AttachmentRefusedError(ValueError):
+    """An attachment this adapter will not send; the message is for the person who attached it."""
+
+
+def sniff_image(head: bytes) -> str | None:
+    """The image type *head* (a file's first bytes) is by its magic bytes, or ``None``."""
+    for magic, mime in _MAGIC:
+        if head.startswith(magic):
+            return mime
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def safe_name(label: Any) -> str:
+    """A client's attachment label as a bare name: no path, scheme or control characters."""
+    name = label if isinstance(label, str) else ""
+    name = "".join(ch for ch in name if ch.isprintable())
+    name = name.replace("\\", "/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].strip()
+    if name in ("", ".", ".."):
+        name = "attachment"
+    return name[:MAX_NAME]
+
+
+def _decoded_size(data: str) -> int:
+    """Bytes *data* (base64) decodes to, without decoding it."""
+    return max(0, len(data) * 3 // 4 - data[-2:].count("="))
 
 
 def text(value: str) -> dict[str, Any]:
@@ -164,18 +204,23 @@ class PromptBuilder:
         link: dict[str, Any] = {"type": "resource_link", "uri": real.as_uri(), "name": label}
         if mime:
             link["mimeType"] = mime
-        image_mime = (
+        claimed = (
             mime if (mime or "").startswith("image/") else IMAGE_TYPES.get(real.suffix.lower())
         )
-        if self._image and image_mime and real.is_file():
+        if self._image and claimed and real.is_file():
             try:
                 if real.stat().st_size <= MAX_IMAGE:
-                    return {
-                        "type": "image",
-                        "data": base64.b64encode(real.read_bytes()).decode("ascii"),
-                        "mimeType": image_mime,
-                        "uri": real.as_uri(),
-                    }
+                    raw = real.read_bytes()
+                    # The file's own bytes decide: a client's content type or a suffix does
+                    # not make a secret file an image. Anything else goes on as a file.
+                    sniffed = sniff_image(raw[:16])
+                    if sniffed is not None:
+                        return {
+                            "type": "image",
+                            "data": base64.b64encode(raw).decode("ascii"),
+                            "mimeType": sniffed,
+                            "uri": real.as_uri(),
+                        }
             except OSError:
                 pass  # unreadable: the link, as for any other file
         if not self.embedded or not real.is_file():
@@ -196,18 +241,20 @@ class PromptBuilder:
         data, mime = attachment.get("data"), attachment.get("contentType")
         if not isinstance(data, str) or not isinstance(mime, str):
             return []
+        name = safe_name(attachment.get("label"))
+        if _decoded_size(data) > MAX_IMAGE:
+            raise AttachmentRefusedError(
+                f"The attachment {name!r} is larger than {MAX_IMAGE:,} bytes, "
+                "so it was not sent to the agent."
+            )
         if mime.startswith("image/") and self._image:
-            block = {"type": "image", "data": data, "mimeType": mime}
-            name = attachment.get("label")
-            if isinstance(name, str) and name:
-                block["uri"] = name
-            return [block]
+            return [{"type": "image", "data": data, "mimeType": mime, "uri": f"attachment:{name}"}]
         if mime.startswith("audio/") and self._audio:
             return [{"type": "audio", "data": data, "mimeType": mime}]
         if not self.embedded:
             log.info("left out attachment %r (%s): the agent takes no embedded data", label, mime)
             return []
-        uri = f"attachment:{label}"
+        uri = f"attachment:{name}"
         try:
             body = base64.b64decode(data, validate=True).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):

@@ -208,3 +208,26 @@ def test_the_config_keys_are_validated(tmp_path: Path) -> None:
         provider_from_options({"command": ["agent"], "forward_meta": "yes"}, roots, tmp_path)
     with pytest.raises(ConfigError):
         provider_from_options({"command": ["agent"], "meta_filter": "no"}, roots, tmp_path)
+
+
+def test_the_screen_drops_every_reserved_namespace_before_and_after_the_filter() -> None:
+    from ahp_host_acp.meta import screen
+
+    sent = {
+        "tenant": "acme",
+        "ahp-py/origin": 1,
+        "ahp-gateway/spawnedBy": "forged",
+        "x-keep": 1,
+    }
+    assert screen("m", sent, True, None) == {"tenant": "acme", "x-keep": 1}
+    seen: list[dict[str, Any]] = []
+
+    def adds(_method: str, meta: dict[str, Any]) -> dict[str, Any]:
+        seen.append(dict(meta))
+        return {**meta, "ahp-py/structuredOutput": {"f": 1}, "ahp-gateway/failedNodes": ["n"]}
+
+    assert screen("m", sent, True, adds) == {"tenant": "acme", "x-keep": 1}
+    assert seen == [{"tenant": "acme", "x-keep": 1}]
+    assert screen("m", {"ahp-gateway/spawnedBy": "x"}, True, None) is None
+    only_reserved = screen("m", {"a": 1}, True, lambda _m, _k: {"ahp-py/x": 1})
+    assert only_reserved is None

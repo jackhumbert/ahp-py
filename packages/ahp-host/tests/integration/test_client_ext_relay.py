@@ -475,3 +475,42 @@ async def test_the_relay_timeout_is_a_relay_error(relay: tuple[Host, PublisherPr
     finally:
         await peer.close()
     assert raised.value.code == -32603
+
+
+async def test_a_grantee_asserting_the_owners_active_client_id_is_never_asked() -> None:
+    """`clientId` is asserted and readable in `activeClients`: a drive grantee claiming the
+    owner's id must not receive the agent's request; the owner's real client still does."""
+    host, policy, provider = await _owned()
+    owner = Peer(host, "c1", ["_acme/"], user="alice")
+    spoofer = Peer(host, "c1", ["_acme/"], user="bob")
+    try:
+        await owner.connect(create=True)
+        await owner.client.transport.send(
+            {
+                "jsonrpc": "2.0",
+                "method": "dispatchAction",
+                "params": {
+                    "channel": URI,
+                    "clientSeq": 1,
+                    "action": {
+                        "type": "session/activeClientSet",
+                        "activeClient": {"clientId": "c1", "tools": []},
+                    },
+                },
+            }
+        )
+        for _ in range(100):
+            clients = host.sequencer.state_of(URI).get("activeClients") or []
+            if any(c["clientId"] == "c1" for c in clients):
+                break
+            await asyncio.sleep(0.02)
+        policy.grant(URI, Grantee("principal", "bob"), "drive")
+        await spoofer.connect()
+        for _ in range(3):
+            await provider.publishers[URI].relay_to_client("_acme/ask", {})
+        assert spoofer.received == []
+        assert len(owner.received) == 3
+    finally:
+        await owner.close()
+        await spoofer.close()
+        await host.aclose()

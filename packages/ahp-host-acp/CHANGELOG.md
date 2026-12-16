@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed — security: `_meta` screens and attachments
+
+- `_meta` screens drop every reserved namespace (`ahp-py/` and `ahp-gateway/`), and again after a
+  configured `meta_filter`, so a filter cannot return or add a reserved key.
+- An inline image's client `label` no longer goes out as the block's `uri`: it is `attachment:` plus
+  a sanitised bare name (no path, scheme or control characters, at most 128 characters).
+- Inline attachments are capped at `MAX_IMAGE` decoded; a larger one fails the turn with a message
+  naming it (a steering message is reported and run as the next turn, which fails the same way).
+- A served file is sent as an `image` only if its own bytes are a PNG, JPEG, GIF or WebP; otherwise
+  it goes as the file kinds already used, whatever content type the client sent.
+
 ### Added — `cancel_grace_s`: a client stop waits for the agent's `cancelled` answer
 
 - Off by default: a stop ends the turn at once, as before. A turn that ends while a tool call still

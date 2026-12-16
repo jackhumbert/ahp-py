@@ -2,8 +2,9 @@
 
 Client to agent (`AgentSpec.forward_meta`): a client's `_meta` is untrusted input, and an
 agent may read keys out of `_meta` as instructions (a tenant, a role, a feature switch).
-Forwarding is therefore off by default. When on, keys in the ``ahp-py/`` namespace are
-always dropped (they are this library's own wire, never the agent's), and the embedder's
+Forwarding is therefore off by default. When on, keys in a reserved namespace
+(`RESERVED_META_PREFIXES`: ``ahp-py/``, ``ahp-gateway/``) are always dropped, before and after the
+filter (they are this stack's own wire, never the agent's), and the embedder's
 `AgentSpec.meta_filter` sees what is left, per ACP method, and may drop or replace any key.
 A filter that raises forwards nothing.
 
@@ -25,6 +26,8 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any, Final
 
+from ahp_protocol.ext import RESERVED_META_PREFIXES, is_reserved_meta_key
+
 __all__ = [
     "NAMESPACE",
     "PERMISSION_REQUEST",
@@ -37,8 +40,9 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-#: This library's own `_meta` keys; never carried across the host.
-NAMESPACE: Final = "ahp-py/"
+#: This library's own `_meta` keys; never carried across the host. Kept for callers; the
+#: screen drops every `RESERVED_META_PREFIXES` namespace (this one and the gateway's).
+NAMESPACE: Final = RESERVED_META_PREFIXES[0]
 #: The method name the filter sees for an agent's `session/update` is this plus the update kind.
 UPDATE_PREFIX: Final = "session/update:"
 #: The method name the filter sees for the `_meta` of a `session/prompt` result.
@@ -62,7 +66,7 @@ def screen(
     """
     if not enabled or not isinstance(meta, Mapping):
         return None
-    kept = {k: v for k, v in meta.items() if isinstance(k, str) and not k.startswith(NAMESPACE)}
+    kept = {k: v for k, v in meta.items() if isinstance(k, str) and not is_reserved_meta_key(k)}
     if not kept:
         return None
     if meta_filter is not None:
@@ -75,5 +79,7 @@ def screen(
             return None
         if not isinstance(filtered, Mapping):
             return None
-        kept = {str(k): v for k, v in filtered.items()}
+        # The filter is the embedder's code, but a reserved key it returns or adds must not
+        # get through either.
+        kept = {str(k): v for k, v in filtered.items() if not is_reserved_meta_key(str(k))}
     return kept or None

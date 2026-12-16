@@ -8,6 +8,12 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `RESERVED_META_PREFIXES`
+
+- `ahp_protocol.ext.RESERVED_META_PREFIXES` (`("ahp-py/", "ahp-gateway/")`) and
+  `is_reserved_meta_key`: the `_meta` namespaces this stack writes itself, defined once for every
+  screen. `x-*` and vscode keys are other parties' namespaces and are not reserved.
+
 ### Added — `ahp_protocol.rejections`
 
 - `REJECTED_BY_POLICY` and `TURN_STOPPING`: the `rejectionReason` strings a host sends and a client
