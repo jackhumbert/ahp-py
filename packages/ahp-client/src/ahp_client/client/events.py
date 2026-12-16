@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final, Literal, TypeAlias
 
+from ahp_protocol.rejections import TURN_STOPPING
 from ahp_protocol.types import JsonObject
 
 __all__ = [
@@ -195,6 +196,16 @@ class ActionRejected:
     client_seq: int
     reason: str
     action: JsonObject
+
+    @property
+    def is_turn_stopping(self) -> bool:
+        """The host did not apply our `chat/turnCancelled` because the turn is stopping.
+
+        Not a failure: the agent is finishing what it was doing and the turn ends
+        with a `chat/turnCancelled` from the host. Do not send the cancel again: a
+        second one ends the turn at once.
+        """
+        return self.reason == TURN_STOPPING
 
 
 @dataclass(frozen=True, slots=True)

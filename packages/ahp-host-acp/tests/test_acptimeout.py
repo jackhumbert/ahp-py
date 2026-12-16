@@ -148,8 +148,10 @@ async def test_a_prompt_done_at_the_deadline_is_used_not_cancelled(
     session = await _session(tmp_path, 30, log)
     real_wait = asyncio.wait
 
-    async def timer_fired_after_the_prompt_finished(tasks: Any, timeout: Any = None) -> Any:
-        await real_wait(tasks)  # the prompt completes ...
+    async def timer_fired_after_the_prompt_finished(
+        tasks: Any, timeout: Any = None, return_when: Any = asyncio.ALL_COMPLETED
+    ) -> Any:
+        await real_wait(tasks, return_when=asyncio.FIRST_COMPLETED)  # the prompt completes ...
         return set(), set(tasks)  # ... but the wait reports the timeout
 
     monkeypatch.setattr("ahp_host_acp.provider.asyncio.wait", timer_fired_after_the_prompt_finished)

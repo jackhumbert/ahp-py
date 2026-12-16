@@ -15,6 +15,8 @@ ImportError against an installed wheel.
 
 from __future__ import annotations
 
+from ahp_protocol.rejections import REJECTED_BY_POLICY, TURN_STOPPING
+
 from ahp_host.core import (
     DEFAULT_SUPPORTED_VERSIONS,
     PRINCIPAL_METADATA_KEY,
@@ -47,7 +49,9 @@ __all__ = [
     "DEFAULT_OUTBOX_LIMIT",
     "DEFAULT_SUPPORTED_VERSIONS",
     "PRINCIPAL_METADATA_KEY",
+    "REJECTED_BY_POLICY",
     "ROOT_URI",
+    "TURN_STOPPING",
     "AgentInfo",
     "AgentProvider",
     "AgentSession",

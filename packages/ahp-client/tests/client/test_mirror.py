@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from ahp_protocol.rejections import TURN_STOPPING
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -182,6 +183,30 @@ def test_a_rejected_echo_reverts_without_applying() -> None:
     assert mirror.pending(ROOT) == ()
     assert mirror.state(ROOT)["agents"] == []
     assert any(isinstance(d, ActionRejected) and d.reason == "not allowed" for d in seen)
+
+
+def test_a_stopping_rejection_keeps_the_turn_and_is_recognisable() -> None:
+    mirror, seen = _mirror()
+    turn = {"id": "t1", "startedAt": "x", "message": {"text": "go"}, "responseParts": []}
+    mirror.apply_snapshot(_snapshot(CHAT, {"turns": [], "activeTurn": turn}, from_seq=1))
+    cancel = {"type": "chat/turnCancelled", "turnId": "t1", "duration": 1}
+    mirror.record_pending(CHAT, cancel, 1)
+    assert mirror.state(CHAT).get("activeTurn") is None  # optimistic
+
+    outcome = mirror.apply(
+        _envelope(
+            CHAT,
+            cancel,
+            server_seq=2,
+            origin={"clientId": "me", "clientSeq": 1},
+            rejection=TURN_STOPPING,
+        )
+    )
+    assert outcome is ApplyOutcome.REJECTED
+    assert mirror.state(CHAT)["activeTurn"]["id"] == "t1"  # still running
+    [rejected] = [d for d in seen if isinstance(d, ActionRejected)]
+    assert rejected.is_turn_stopping
+    assert not ActionRejected(CHAT, 1, "not allowed", cancel).is_turn_stopping
 
 
 def test_another_clients_rejected_action_is_not_applied_either() -> None:

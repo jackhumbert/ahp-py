@@ -106,6 +106,7 @@ def build_host(settings: Settings) -> Host:
             turn_timeout=settings.turn_timeout,
             steer_method=settings.steer_method,
             retract_method=settings.retract_method,
+            cancel_grace_s=settings.cancel_grace_s,
             client_ext_prefixes=settings.client_ext_prefixes,
             forward_meta=settings.forward_meta,
             forward_agent_meta=settings.forward_agent_meta,

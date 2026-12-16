@@ -1442,6 +1442,31 @@ class CancelsChats(Protocol):
 
 
 @runtime_checkable
+class FinishesCancelledTurns(Protocol):
+    """An agent session whose agent answers a stop itself, after its in-flight work.
+
+    Some agents take a stop as a request: they finish or abort what is running,
+    keep reporting it, and then end the turn as cancelled. AHP has no
+    "stopping" turn state, and a client's `chat/turnCancelled` ends the turn the
+    moment it is applied, so what the agent still reports would land on a turn
+    every client has already closed.
+
+    With this, the host asks :meth:`request_stop` first, when a client cancels a
+    running turn. ``True`` means the agent has been asked to stop and the
+    session keeps the turn running until the agent has answered (or it gives up
+    waiting): the host then rejects the client's `chat/turnCancelled` (its
+    `rejectionReason` says the turn is stopping), shows "Stopping" as the
+    session's activity, keeps relaying updates, and ends the turn with
+    `chat/turnCancelled` once `send_user_message` returns. A second cancel of
+    the same turn while it is stopping stops it at once, as for any other agent.
+    ``False`` means nothing was done and the host stops the turn as usual. The
+    session must bound its wait.
+    """
+
+    async def request_stop(self, chat_uri: str, reason: str | None = None) -> bool: ...
+
+
+@runtime_checkable
 class ResumesTurns(Protocol):
     """An agent session that can pick up a turn that failed.
 

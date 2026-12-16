@@ -1569,6 +1569,15 @@ class Chat:
 
         With no active turn there is nothing to name, and a bare cancel is
         precisely the defect above -- so this sends nothing.
+
+        Fire-and-forget: it neither raises nor returns an outcome when the host
+        refuses. A host whose agent finishes its work after a stop rejects the
+        cancel with :data:`ahp_protocol.rejections.TURN_STOPPING`: the mirror
+        reverts the optimistic cancel (the turn stays active) and an
+        :class:`~ahp_client.client.events.ActionRejected` diagnostic with
+        ``is_turn_stopping`` is emitted; the host ends the turn itself. This
+        method never retries, and neither should a caller on that rejection: a
+        second cancel of a stopping turn ends it at once.
         """
         active = self.state.get("activeTurn")
         turn_id = str(active.get("id", "")) if isinstance(active, Mapping) else ""

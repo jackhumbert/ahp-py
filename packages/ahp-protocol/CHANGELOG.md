@@ -8,6 +8,11 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — `ahp_protocol.rejections`
+
+- `REJECTED_BY_POLICY` and `TURN_STOPPING`: the `rejectionReason` strings a host sends and a client
+  can match. `ActionEnvelope.rejectionReason` has no code field, so these are the stable identifiers.
+
 ### Added — tests pinning `_meta` on `chat/toolCallReady` and `chat/toolCallConfirmed`
 
 - No code change: both actions already carry an optional `_meta` that the reducer sets as the tool

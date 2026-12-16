@@ -21,6 +21,8 @@
     # steer_method = "_vendor/steer"
     # The agent's method for taking back a steering message a client removes; see the README.
     # retract_method = "_vendor/retract"
+    # Wait up to this many seconds for the agent to answer a stop; unset ends the turn at once.
+    # cancel_grace_s = 30
     # Relay the agent's requests under these prefixes to a connected client (see the README).
     # client_ext_prefixes = ["_vendor/"]
     # Pass a client's _meta to the agent (a security decision; see the README).
@@ -102,6 +104,7 @@ _KEYS = frozenset(
         "turn_timeout",
         "steer_method",
         "retract_method",
+        "cancel_grace_s",
         "client_ext_prefixes",
         "forward_meta",
         "forward_agent_meta",
@@ -151,6 +154,7 @@ class Settings:
     turn_timeout: float | None = None
     steer_method: str | None = None
     retract_method: str | None = None
+    cancel_grace_s: float | None = None
     client_ext_prefixes: tuple[str, ...] = ()
     forward_meta: bool = False
     forward_agent_meta: bool = False
@@ -286,6 +290,15 @@ def _steer_method(data: Mapping[str, Any]) -> str | None:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError("steer_method must be a method name, such as _vendor/steer")
     return value
+
+
+def _cancel_grace_s(data: Mapping[str, Any]) -> float | None:
+    value = data.get("cancel_grace_s")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
+        raise ConfigError("cancel_grace_s must be a number of seconds greater than 0")
+    return float(value)
 
 
 def _retract_method(data: Mapping[str, Any]) -> str | None:
@@ -532,6 +545,7 @@ def load(args: argparse.Namespace) -> Settings:
         turn_timeout=_turn_timeout(data),
         steer_method=_steer_method(data),
         retract_method=_retract_method(data),
+        cancel_grace_s=_cancel_grace_s(data),
         client_ext_prefixes=_client_ext_prefixes(data),
         forward_meta=_forward_meta(data),
         forward_agent_meta=_forward_agent_meta(data),

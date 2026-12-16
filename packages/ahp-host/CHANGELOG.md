@@ -10,6 +10,22 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — a stop the agent answers itself (`FinishesCancelledTurns`)
+
+- New optional protocol `FinishesCancelledTurns` with `async request_stop(chat_uri, reason) -> bool`.
+  Without it a client's `chat/turnCancelled` ends the turn at once and the task is cancelled, so an
+  agent that goes on reporting in-flight work after a stop has nowhere to put it. With it the host
+  asks first; on `True` it rejects the client's `chat/turnCancelled` (the `rejectionReason` says the
+  turn is stopping; AHP has no stopping state to publish), sets the session activity to "Stopping",
+  keeps the turn running, and publishes `chat/turnCancelled` (not `chat/turnComplete`) when
+  `send_user_message` returns. A second cancel of a stopping turn stops it at once; `False` or an
+  exception falls back to the old path. `TurnRunner.stopping` carries the flag. A provider opts in
+  (ahp-host-acp does so with `cancel_grace_s`); the default stop is unchanged.
+- `ahp_host.REJECTED_BY_POLICY` and `ahp_host.TURN_STOPPING`: the `rejectionReason` strings for a
+  policy refusal and for a stopping turn (defined in `ahp_protocol.rejections`). `ActionEnvelope`
+  has no code field, so the string is the stable identifier; match with `==`.
+  `tests/integration/test_stop_in_place.py`.
+
 ### Added — a client can remove a steering message already handed to the agent (`RetractsSteering`)
 
 - New optional protocol `RetractsSteering` with `async unsteer(chat_uri, message_id) -> bool`,

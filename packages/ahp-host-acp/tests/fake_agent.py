@@ -42,6 +42,9 @@ The prompt text picks the behaviour:
                    secret and an `ahp-py/` key); reply ``{"chose": id, "meta": the result's _meta}``
 - ``steerable``    text "ready", then wait for a request `_acme/steer` and answer it; reply
                    ``steered: <text blocks of that request>`` and end the turn
+- ``stopworking``  start a tool call and say "ready"; on `session/cancel` finish the call 0.3 s
+                   later, then answer the prompt `cancelled`
+- ``stopsilent``   the same, but never answer the prompt after `session/cancel`
 - ``retractable``  like ``steerable``, then wait for a request `_acme/retract`, answer
                    `{"retracted": true}`, reply "retract answered" and end the turn
 - ``unretractable`` the same, answering `{"retracted": false}`
@@ -675,6 +678,37 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
                 m.get("method") == "session/cancel"
                 and m.get("params", {}).get("sessionId") == session_id
             )
+        )
+        return {"stopReason": "cancelled"}
+    if words in ("stopworking", "stopsilent"):
+        update(
+            session_id,
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "busy1",
+                "title": "Long job",
+                "kind": "execute",
+                "status": "in_progress",
+            },
+        )
+        text(session_id, "ready")
+        wait_for(
+            lambda m: (
+                m.get("method") == "session/cancel"
+                and m.get("params", {}).get("sessionId") == session_id
+            )
+        )
+        if words == "stopsilent":
+            wait_for(lambda m: False)  # never answers the prompt
+        time.sleep(0.3)  # the in-flight tool call outlives the cancel
+        update(
+            session_id,
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "busy1",
+                "status": "completed",
+                "content": [{"type": "content", "content": {"type": "text", "text": "job done"}}],
+            },
         )
         return {"stopReason": "cancelled"}
     if words == "toolcrash":

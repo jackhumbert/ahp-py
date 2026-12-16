@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added — `cancel_grace_s`: a client stop waits for the agent's `cancelled` answer
+
+- Off by default: a stop ends the turn at once, as before. A turn that ends while a tool call still
+  runs ("Stopped before it finished") sends what the agent reports after `session/cancel` to a
+  closed turn; ACP has the agent abort its work, send the pending updates and then answer
+  `session/prompt` with `stopReason: "cancelled"`. With `AgentSpec.cancel_grace_s` (config-file and
+  `acp` option key, seconds greater than 0) `AcpSession` implements ahp-host's
+  `FinishesCancelledTurns`: it sends `session/cancel`, keeps relaying updates, and ends the turn
+  when the answer comes, which the host publishes as `chat/turnCancelled`. The wait is at most
+  `cancel_grace_s` or until `turn_timeout`, whichever is sooner; past it the turn ends as before and
+  the agent's late answer is waited for by the next turn. Clients see the stop rejected with
+  `ahp_host.TURN_STOPPING` and the session activity "Stopping" until then.
+  `tests/test_acpstop.py`, `tests/test_acpstop_host.py`.
+
 ### Added — `retract_method`: take back a steering message a client removes
 
 - `AgentSpec.retract_method` (config-file and `acp` option key `retract_method`, default `None`).

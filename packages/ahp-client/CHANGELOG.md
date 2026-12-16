@@ -6,6 +6,13 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — telling a stopping turn from a failed cancel
+
+- `ActionRejected.is_turn_stopping` is true when the host did not apply our `chat/turnCancelled`
+  because the turn is stopping (`ahp_protocol.rejections.TURN_STOPPING`). `Chat.cancel()` is
+  fire-and-forget and never raises or retries; the mirror reverts the optimistic cancel, so the
+  turn stays active until the host ends it. `tests/client/test_mirror.py`.
+
 ### Added — attachments on a prompt
 
 - `Chat.prompt(text, attachments=[...])` (and `Session.prompt`, `TurnStream`) sends the protocol's

@@ -1540,6 +1540,10 @@ class TurnRunner:
         #: The sink this turn published through, once it has one. The caller
         #: clears its activity, for the same reason it retracts the requests.
         self.sink: ActionTurnSink | None = None
+        #: Set by the host when the agent was asked to stop and keeps the turn
+        #: running until it answers (`FinishesCancelledTurns`): the turn then
+        #: ends as `chat/turnCancelled`, not `chat/turnComplete`.
+        self.stopping = False
 
     def _sink(self, agent_session: AgentSession | None, turn_id: str) -> ActionTurnSink:
         sink = ActionTurnSink(
@@ -1669,6 +1673,16 @@ class TurnRunner:
             return
 
         await sink.finish_reasoning()
+        if self.stopping:
+            await self._sequencer.publish(
+                self._channel,
+                {
+                    "type": "chat/turnCancelled",
+                    "turnId": turn_id,
+                    "duration": _elapsed_ms(started_at),
+                },
+            )
+            return
         await self._sequencer.publish(
             self._channel,
             # Measured, not zero. The client renders it as the turn's elapsed

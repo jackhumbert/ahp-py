@@ -150,6 +150,7 @@ _PROVIDER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 #: How long a new turn waits for a stopped turn's prompt to wind down, so the
 #: old turn's trailing updates never land in the new one.
 SETTLE_TIMEOUT: Final = 15.0
+
 #: `PermissionDenied`: what this host will not do (`ahp_protocol` error table).
 PERMISSION_DENIED: Final = -32009
 #: How long an answer to `AcpProvider.refresh_options` stands. A client resolves
@@ -250,6 +251,14 @@ class AgentSpec:
     #: or no `steer_method` counts as not retracted. `None` (the default): a
     #: forwarded message cannot be taken back.
     retract_method: str | None = None
+    #: Seconds a client's stop waits for the agent's answer. `None` (the default): a stop
+    #: ends the turn at once, as for any provider. Set: the stop sends `session/cancel`, the
+    #: turn stays running and relays the agent's updates (a tool call still running finishes
+    #: on screen) until the agent answers the prompt `cancelled` (ACP: after in-flight work is
+    #: aborted and its updates sent), then ends as cancelled. It also ends at `turn_timeout`
+    #: or after this many seconds, whichever is first, without the answer; a late answer is
+    #: waited for by the next turn.
+    cancel_grace_s: float | None = None
     #: Method prefixes (each starting with `_`) of agent extension requests to relay to a
     #: client of the session when no `ext_handlers` entry answers them: see
     #: :meth:`AcpSession._relay_to_client`. The client opts in by advertising a matching
@@ -370,6 +379,9 @@ class _Chat:
         self.context_size: int | None = None
         self.cost: Mapping[str, Any] | None = None
         self.inflight: asyncio.Task[Any] | None = None
+        #: Set once the running turn was asked to stop (`request_stop`): the turn then
+        #: waits for the agent's answer to the prompt instead of ending at once.
+        self.stop_requested = asyncio.Event()
         #: The agent's slash commands, once this session reports them.
         self.commands: tuple[slash.Command, ...] | None = None
         self.plan: tuple[plans.Entry, ...] | None = None
@@ -868,6 +880,30 @@ class AcpSession:
         """Every chat's turn: the whole session is being stopped."""
         for chat in list(self._chats.values()):
             await self._cancel(chat)
+
+    async def request_stop(self, chat_uri: str, reason: str | None = None) -> bool:
+        """`FinishesCancelledTurns`: send `session/cancel` and keep the turn running.
+
+        ACP has the agent finish or abort its in-flight work, send the updates
+        for it, and only then answer the `session/prompt` with `cancelled`; the
+        turn relays everything until that answer (at most `AgentSpec.cancel_grace_s`, or the
+        turn's own deadline if sooner). ``False`` when `cancel_grace_s` is unset or no prompt
+        is in flight.
+        """
+        chat = self._chats.get(chat_uri)
+        inflight = chat.inflight if chat is not None else None
+        if (
+            self._spec.cancel_grace_s is None
+            or chat is None
+            or chat.sink is None
+            or self._live(chat) is None
+            or inflight is None
+            or inflight.done()
+        ):
+            return False
+        chat.stop_requested.set()
+        await self._cancel(chat)
+        return True
 
     async def cancel_chat(self, chat_uri: str, reason: str | None = None) -> None:
         """`CancelsChats`: stop one chat's turn; the others keep going."""
@@ -1677,6 +1713,7 @@ class AcpSession:
                 await sink.turn_failed(f"Could not start the agent: {error}", "acp.start")
                 return
             chat.sink = sink
+            chat.stop_requested.clear()
             chat.accepting_steers = True
             chat.calls.clear()
             chat.announced.clear()
@@ -1843,17 +1880,30 @@ class AcpSession:
 
         The deadline is this timer's alone: an error out of the request itself is the
         request's. A prompt that finished by the deadline is used, not cancelled.
+        Once the turn was asked to stop (`request_stop`) the wait goes on for the
+        agent's answer, for at most `cancel_grace_s` (or until *deadline* if sooner),
+        and `_StopTimeoutError` says it did not come.
         """
+        loop = asyncio.get_running_loop()
         task = asyncio.ensure_future(self._prompt(conn, chat, blocks, meta=meta))
-        remaining = (
-            None if deadline is None else max(0.0, deadline - asyncio.get_running_loop().time())
-        )
+        stop = asyncio.ensure_future(chat.stop_requested.wait())
+        remaining = None if deadline is None else max(0.0, deadline - loop.time())
         try:
-            done, _ = await asyncio.wait({task}, timeout=remaining)
+            await asyncio.wait({task, stop}, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            if not task.done() and stop.done():
+                limit = loop.time() + (self._spec.cancel_grace_s or 0.0)
+                if deadline is not None:
+                    limit = min(limit, deadline)
+                await asyncio.wait({task}, timeout=max(0.0, limit - loop.time()))
+                if not task.done():
+                    task.cancel()  # only this wait: the shielded request stays in flight
+                    raise _StopTimeoutError
         except asyncio.CancelledError:
             task.cancel()
             raise
-        if not done and not task.done():
+        finally:
+            stop.cancel()
+        if not task.done():
             task.cancel()  # only this wait: the shielded request stays in flight
             raise _TurnDeadlineError
         return task.result()
@@ -1949,6 +1999,13 @@ class AcpSession:
                 "cancelled (turn_timeout).",
                 error_type="acp.turnTimeout",
             )
+            return False
+        except _StopTimeoutError:
+            # Asked to stop and the agent never answered in time: the turn ends as stopped
+            # (the host ends it as cancelled); a late answer is waited for by `_settle`.
+            del chat.declines[:sent_declines]
+            log.info("the agent did not answer session/cancel within the stop timeout")
+            await self._close_open_calls(chat, sink)
             return False
         except asyncio.CancelledError:
             # The prompt was in flight (the agent has it); a cancel does not resend it.
@@ -2069,6 +2126,10 @@ class AcpSession:
             model=chat.applied_model,
             meta=meta or None,
         )
+
+
+class _StopTimeoutError(Exception):
+    """A stopped turn's wait for the agent's answer ran out (`cancel_grace_s`)."""
 
 
 class _TurnDeadlineError(Exception):

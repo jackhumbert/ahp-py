@@ -65,6 +65,7 @@ from ahp_protocol.ext.sharing import (
 )
 from ahp_protocol.reducers import REDUCERS, js
 from ahp_protocol.reducers.clock import now_iso
+from ahp_protocol.rejections import REJECTED_BY_POLICY, TURN_STOPPING
 from ahp_protocol.transport.base import Transport
 from ahp_protocol.types import (
     AHP_ERROR_CODES,
@@ -209,6 +210,7 @@ from ahp_host.provider.base import (
     DeclaresCompletionTriggers,
     DescribesSession,
     DisposesSessions,
+    FinishesCancelledTurns,
     FollowsActiveClients,
     FollowsChatWorkingDirectories,
     FollowsWorkingDirectories,
@@ -8564,7 +8566,7 @@ class Host:
                 # chosen at creation, and must not be a way around it.
                 return "that directory is outside the served folders"
             if not self.policy.may_grant_working_directory(connection.info, channel, directory):
-                return "rejected by policy"
+                return REJECTED_BY_POLICY
             return None
 
         state = self.sequencer.state_of(channel)
@@ -8588,7 +8590,7 @@ class Host:
             # A replacement grants tool access to a directory the session did
             # not have, exactly as a set does, so it answers to the same policy.
             if not self.policy.may_grant_working_directory(connection.info, channel, replacement):
-                return "rejected by policy"
+                return REJECTED_BY_POLICY
             return None
 
         # session/workingDirectoryRemoved. "A host MAY decline to apply the
@@ -9454,6 +9456,17 @@ class Host:
                 channel, lambda: self._publish_dispatched(connection, channel, action, origin)
             )
             return
+        if action.get("type") == "chat/turnCancelled" and await self._stop_in_place(
+            channel, action
+        ):
+            await self._publish_dispatched(
+                connection,
+                channel,
+                action,
+                origin,
+                TURN_STOPPING,
+            )
+            return
         if action.get("type") == "chat/turnCancelled":
             # The reducer ends the turn the moment it applies this, and a reasoning
             # run still open would be left without its duration.
@@ -9631,11 +9644,11 @@ class Host:
         if not IS_CLIENT_DISPATCHABLE.get(action_type, False):
             return f"{action_type} is not client-dispatchable"
         if not self.policy.may_dispatch(connection.info, channel, action):
-            return "rejected by policy"
+            return REJECTED_BY_POLICY
         if action_type in _ACTIVE_CLIENT_ACTIONS and not self._may_touch_active_client(
             connection, channel, action
         ):
-            return "rejected by policy"
+            return REJECTED_BY_POLICY
 
         if action_type.startswith(("automation/", "automationRun/")):
             return self._validate_automation_action(connection, channel, action)
@@ -10437,6 +10450,41 @@ class Host:
         ):
             with contextlib.suppress(Exception):
                 await agent.cancel(reason)
+
+    async def _stop_in_place(self, channel: str, action: Mapping[str, Any]) -> bool:
+        """Ask an agent that `FinishesCancelledTurns` to stop, and keep the turn running.
+
+        ``True`` when it took the request: the turn stays active, shown as
+        "Stopping", and ends as `chat/turnCancelled` when the provider's turn
+        returns (`TurnRunner.stopping`). ``False`` (another kind of agent, a
+        worker chat, no turn running, a turn already stopping, the agent had
+        nothing to stop) leaves the caller to cancel the turn at once.
+        """
+        session = self._session_for(channel)
+        if session is None or channel in session.provider_chats:
+            return False
+        runner = session.runners.get(channel)
+        agent = self._agent_for(session, channel)
+        if (
+            runner is None
+            or runner.stopping
+            or runner.sink is None
+            or not session.running(channel)
+            or not isinstance(agent, FinishesCancelledTurns)
+        ):
+            return False
+        reason = "client cancelled"
+        try:
+            stopping = await agent.request_stop(channel, reason)
+        except Exception:
+            _log.exception("request_stop failed for %s", channel)
+            return False
+        if not stopping:
+            return False
+        runner.stopping = True
+        with contextlib.suppress(Exception):
+            await runner.sink.set_activity("Stopping")
+        return True
 
     async def _finish_reasoning(self, chat: str) -> None:
         """Close the reasoning run open in *chat*'s running turn, before the turn is ended."""
@@ -11282,7 +11330,7 @@ class Host:
             if owner is not None and not self._may_manage_automation(
                 connection, channel, owner.principal
             ):
-                return "rejected by policy"
+                return REJECTED_BY_POLICY
             return None
         if channel != AUTOMATIONS_URI or self.automations is None:
             return f"{action_type} belongs on {AUTOMATIONS_URI}"
@@ -11296,7 +11344,7 @@ class Host:
         if action_type == "automation/createRequested":
             if self._names_principals() and self._principal_of(connection) is None:
                 # It would be saved with no owner, which is everyone's.
-                return "rejected by policy"
+                return REJECTED_BY_POLICY
             if not resource.startswith(AUTOMATION_SCHEME):
                 return f"an automation resource must use the {AUTOMATION_SCHEME} scheme"
             if record is not None:
