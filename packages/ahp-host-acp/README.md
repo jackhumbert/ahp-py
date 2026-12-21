@@ -116,6 +116,27 @@ permission answer has no field for a reason or a suggestion, so they stay in
 the transcript. The client filesystem and terminal methods are offered only
 with `[policy] host_tools = true` (see Security).
 
+### Session ids
+
+An AHP client chooses the session's URI in `createSession`; an ACP agent allocates its own
+`sessionId` and returns it from `session/new`. This adapter keeps the mapping, one ACP session
+per *chat* rather than per AHP session:
+
+- **Creation does not wait for the agent.** The session goes from `creating` to `ready` without an
+  ACP session. A chat's `session/new` is sent when the chat first needs the agent, normally on its
+  first turn, so an agent that cannot start fails that turn and not the session's creation. A
+  fork the agent makes itself (`session/fork`) is the exception: it has its id from the start.
+- **The mapping is saved with the session**, as the provider's resume state (`acpSessionId`, and
+  one per further chat), in the host's session store. It survives a host restart only if that store
+  does (`FileSessionStore`, which `ahp-host-acp` and `ahp-node` use; `Host`'s default is in memory).
+- **Reopening** a chat after a host or agent restart uses `session/resume`, else `session/load`. If
+  the agent offers neither or refuses, the chat keeps its URI and transcript and gets a new ACP
+  session, which has not seen the earlier turns.
+- **Sessions the agent already had are not listed.** The adapter does not call `session/list`, so
+  only sessions created through AHP appear.
+- **Clients address AHP URIs only.** An ACP `sessionId` reaches a client only inside an extension
+  request relayed with `client_ext_prefixes` (see below).
+
 ### Side chats
 
 A client (VS Code, for one) offers "side chat" only when the agent advertises

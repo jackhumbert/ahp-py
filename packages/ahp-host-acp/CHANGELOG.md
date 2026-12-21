@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added — README: how AHP sessions map to ACP session ids
+
+- No code change: when `session/new` is sent, where the mapping is saved, what a failed reopen does,
+  and that the agent's own earlier sessions are not listed.
+
 ### Fixed — security: `_meta` screens and attachments
 
 - `_meta` screens drop every reserved namespace (`ahp-py/` and `ahp-gateway/`), and again after a
