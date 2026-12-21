@@ -691,3 +691,41 @@ class TestRootReducerReadsLikeJavaScript:
         state: dict[str, object] = {"agents": []}
         out = root_reducer(state, {"type": "root/configChanged", "config": {"n": 2}})
         assert out == {"agents": []}
+
+
+class TestEndTurnUnparseableStartedAt:
+    """A bad `startedAt` ends the turn and keeps `modifiedAt`.
+
+    The pinned reference throws here and leaves the turn active for good (the
+    DIVERGENCE note in `_end_turn`). The input is upstream's own proposed fixture
+    (microsoft/agent-host-protocol#707, unmerged). That proposal also keeps
+    `modifiedAt` when the sum passes year 9999; the pin does not, and
+    `test_timestamps.py` follows the pin.
+    """
+
+    def test_turn_completes_and_modified_at_is_kept(self) -> None:
+        message = {"text": "Hello", "origin": {"kind": "user"}}
+        state = _chat(
+            status=8,
+            activeTurn={
+                "id": "turn-1",
+                "startedAt": "not-a-timestamp",
+                "message": message,
+                "responseParts": [],
+                "usage": None,
+            },
+        )
+        action = {"type": "chat/turnComplete", "turnId": "turn-1", "duration": 500}
+        assert chat_reducer(state, action) == _chat(
+            turns=[
+                {
+                    "id": "turn-1",
+                    "startedAt": "not-a-timestamp",
+                    "duration": 500,
+                    "message": message,
+                    "responseParts": [],
+                    "usage": None,
+                    "state": "complete",
+                }
+            ],
+        )

@@ -8,6 +8,11 @@ the spec revision it targets.
 
 ## [Unreleased]
 
+### Added — a test pinning how a turn with an unparseable `startedAt` ends
+
+- No code change: the turn completes and the chat keeps its `modifiedAt`, where the pinned reference
+  throws. `tests/unit/test_reducer_hazards.py`.
+
 ### Added — `RESERVED_META_PREFIXES`
 
 - `ahp_protocol.ext.RESERVED_META_PREFIXES` (`("ahp-py/", "ahp-gateway/")`) and
