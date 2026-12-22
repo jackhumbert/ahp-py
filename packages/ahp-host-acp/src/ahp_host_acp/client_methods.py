@@ -36,11 +36,17 @@ from pathlib import Path
 from typing import Any, Final, TypeGuard
 
 from ahp_acp import AcpError, kill_tree
-from ahp_host.provider.base import ToolConfirmation, TurnSink
+from ahp_host.provider.base import (
+    IdentifiesTurn,
+    SessionPublisher,
+    ToolConfirmation,
+    TurnSink,
+)
 from ahp_host.provider.policy import ToolPolicy, ToolRequest
 from ahp_host.provider.spawn import child_env
 
 from ahp_host_acp.roots import Roots
+from ahp_host_acp.terminals import OPEN_TIMEOUT, TerminalFeed
 
 METHODS: Final = frozenset(
     {
@@ -103,18 +109,31 @@ class _Terminal:
     buffer: bytearray = field(default_factory=bytearray)
     truncated: bool = False
     reader: asyncio.Task[None] | None = None
+    #: The ACP session that created it: only that session's chat may show it.
+    owner: str | None = None
+    #: The command line, as the AHP terminal's title.
+    title: str = ""
+    #: Writes the output to an AHP terminal, once a tool call references this one.
+    feed: TerminalFeed | None = None
 
     async def read(self) -> None:
         stream = self.process.stdout
         assert stream is not None
-        while chunk := await stream.read(65536):
-            self.buffer += chunk
-            if len(self.buffer) > self.limit:
-                del self.buffer[: len(self.buffer) - self.limit]
-                self.truncated = True
-                # Start on a character boundary: drop UTF-8 continuation bytes.
-                while self.buffer and 0x80 <= self.buffer[0] <= 0xBF:
-                    del self.buffer[0]
+        try:
+            while chunk := await stream.read(65536):
+                self.buffer += chunk
+                if len(self.buffer) > self.limit:
+                    del self.buffer[: len(self.buffer) - self.limit]
+                    self.truncated = True
+                    # Start on a character boundary: drop UTF-8 continuation bytes.
+                    while self.buffer and 0x80 <= self.buffer[0] <= 0xBF:
+                        del self.buffer[0]
+                # Never waits and never raises: the agent's output does not depend on it.
+                if self.feed is not None:
+                    self.feed.add(chunk)
+        finally:
+            if self.feed is not None:
+                self.feed.close()
 
     def status(self) -> dict[str, Any] | None:
         code = self.process.returncode
@@ -140,12 +159,21 @@ class ClientMethods:
         policy: ToolPolicy | None,
         env_allow: Sequence[str] | None,
         cwd: Callable[[], Path],
+        publisher: Callable[[], SessionPublisher | None] | None = None,
     ) -> None:
+        self._publisher = publisher or (lambda: None)
         self._roots = roots
         self._policy = policy
         self._env_allow = env_allow
         self._cwd = cwd
         self._terminals: dict[str, _Terminal] = {}
+        #: Released terminals, until the turn they were created in ends: ACP lets a
+        #: client keep showing one after `terminal/release`.
+        self._released: dict[str, _Terminal] = {}
+        #: Terminals shown as AHP terminals, by the agent's terminal id: title, feed and
+        #: the ACP session that owns it. Kept for the life of the session.
+        self._shown: dict[str, tuple[str, TerminalFeed, str | None]] = {}
+        self._opening = asyncio.Lock()
         self._counter = 0
 
     async def handle(self, method: str, params: Mapping[str, Any], sink: TurnSink | None) -> Any:
@@ -178,7 +206,9 @@ class ClientMethods:
             return {}
         if method == "terminal/release":
             await terminal.kill()
-            self._terminals.pop(str(params.get("terminalId")), None)
+            terminal_id = str(params.get("terminalId"))
+            self._terminals.pop(terminal_id, None)
+            self._released[terminal_id] = terminal
             await self._reap(terminal)
             return {}
         raise AcpError(f"unknown client method {method}", INVALID)
@@ -206,12 +236,88 @@ class ClientMethods:
             raise AcpError(EXT_FAILED, INTERNAL) from None
 
     async def aclose(self) -> None:
-        """Kill and forget every terminal."""
+        """Kill and forget every terminal; their AHP terminals end exited."""
         terminals, self._terminals = list(self._terminals.values()), {}
+        self._released.clear()
         for terminal in terminals:
             await terminal.kill()
         for terminal in terminals:
             await self._reap(terminal)
+        shown, self._shown = list(self._shown.values()), {}
+        for _title, feed, _owner in shown:
+            await feed.aclose()
+
+    def turn_ended(self, session_id: str | None) -> None:
+        """A turn of ACP session *session_id* ended: its released terminals' output is dropped."""
+        for terminal_id in [t for t, term in self._released.items() if term.owner == session_id]:
+            del self._released[terminal_id]
+
+    async def show(
+        self,
+        terminal_id: str,
+        *,
+        session_id: str | None,
+        chat: str,
+        sink: TurnSink | None,
+        tool_call_id: str,
+    ) -> dict[str, Any] | None:
+        """The AHP terminal for the agent's terminal *terminal_id*, opened on first use.
+
+        The tool result content that points at it (`ToolResultTerminalContent`), or
+        None when there is nothing to show: no such terminal, one made by another
+        ACP session, no publisher, or a publisher that failed (logged). Never raises.
+        """
+        try:
+            async with self._opening:
+                return await self._show(terminal_id, session_id, chat, sink, tool_call_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _log.exception("showing terminal %s failed", terminal_id)
+            return None
+
+    async def _show(
+        self,
+        terminal_id: str,
+        session_id: str | None,
+        chat: str,
+        sink: TurnSink | None,
+        tool_call_id: str,
+    ) -> dict[str, Any] | None:
+        known = self._shown.get(terminal_id)
+        if known is not None:
+            title, feed, owner = known
+            return feed.content(title) if owner == session_id else None
+        terminal = self._terminals.get(terminal_id) or self._released.get(terminal_id)
+        if terminal is None or terminal.owner != session_id:
+            return None
+        publisher = self._publisher()
+        if publisher is None:
+            return None
+        turn_id = sink.turn_id if isinstance(sink, IdentifiesTurn) else None
+        opened = await asyncio.wait_for(
+            publisher.open_terminal(
+                terminal.title, chat=chat, turn_id=turn_id, tool_call_id=tool_call_id
+            ),
+            OPEN_TIMEOUT,
+        )
+        if self._terminals.get(terminal_id) is not terminal and (
+            self._released.get(terminal_id) is not terminal
+        ):
+            # Closed while the publisher opened it: there is nothing left to follow.
+            await opened.exited(None)
+            return None
+        # One synchronous step: what is buffered now, then everything read after it.
+        feed = TerminalFeed(
+            opened,
+            terminal.process,
+            buffered=bytes(terminal.buffer),
+            dropped=terminal.truncated,
+            finished=terminal.reader is None or terminal.reader.done(),
+        )
+        terminal.feed = feed
+        self._shown[terminal_id] = (terminal.title, feed, terminal.owner)
+        return feed.content(terminal.title)
 
     # -- the jail and the policy ------------------------------------------------
 
@@ -353,7 +459,13 @@ class ClientMethods:
             raise AcpError(f"{command}: not found", NOT_FOUND) from None
         except OSError as exc:
             raise AcpError(f"{command}: {exc.strerror or exc}", INVALID) from None
-        terminal = _Terminal(process, limit)
+        session = params.get("sessionId")
+        terminal = _Terminal(
+            process,
+            limit,
+            owner=session if isinstance(session, str) else None,
+            title=shlex.join([command, *args]),
+        )
         terminal.reader = asyncio.create_task(terminal.read())
         self._counter += 1
         terminal_id = f"term-{self._counter}"

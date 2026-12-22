@@ -508,6 +508,7 @@ class AcpSession:
             policy=spec.policy,
             env_allow=spec.env_allow,
             cwd=lambda: self.directory or self._roots.primary,
+            publisher=lambda: self.context.publisher,
         )
         self._bridge = client_tools.ToolBridge(
             self._relay_tools,
@@ -1458,7 +1459,8 @@ class AcpSession:
             # Only its `_meta` moved: publish the call's merged `_meta` with the line it has.
             await sink.tool_call_delta(call_id, invocation_message=call.progress_line(), **extra)
         if "content" in update and call.content:
-            await sink.tool_call_output(call_id, text_of(call.content))
+            terminals = await self._terminals_of(chat, call, sink)
+            await sink.tool_call_output(call_id, text_of(call.content, terminals=terminals))
 
     async def _announce(
         self, chat: _Chat, call: ToolCall, sink: TurnSink, kind: str = "tool_call"
@@ -1497,6 +1499,7 @@ class AcpSession:
         elif diffs:
             self._edits.abandoned(diffs, self.directory)
         notice = [{"type": "text", "text": call.notice}] if call.notice else []
+        terminals = await self._terminals_of(chat, call, sink)
         # Only when the agent's raw output carried one: a sink written before 1.1.0 has no keyword.
         extra: dict[str, Any] = (
             {"result_metadata": call.result_metadata} if call.result_metadata is not None else {}
@@ -1506,13 +1509,44 @@ class AcpSession:
             extra.update(meta)
         await sink.tool_call_completed(
             call.call_id,
-            {"content": [*notice, *text_of(call.content, shown=shown), *edits]},
+            {
+                "content": [
+                    *notice,
+                    *text_of(call.content, shown=shown, terminals=terminals),
+                    *edits,
+                ]
+            },
             success=call.status != "failed",
             past_tense_message=call.past_tense(),
             **extra,
         )
         if changed:
             await self._publish_changes()
+
+    async def _terminals_of(
+        self, chat: _Chat, call: ToolCall, sink: TurnSink
+    ) -> dict[str, dict[str, Any]]:
+        """The AHP terminals for the host-run commands a call's content references.
+
+        Only terminals this chat's own ACP session created (`ClientMethods.show`).
+        """
+        if not self._spec.client_methods:
+            return {}
+        shown: dict[str, dict[str, Any]] = {}
+        for item in call.content:
+            terminal_id = item.get("terminalId") if item.get("type") == "terminal" else None
+            if not isinstance(terminal_id, str) or terminal_id in shown:
+                continue
+            content = await self._methods.show(
+                terminal_id,
+                session_id=chat.acp_session_id,
+                chat=chat.uri,
+                sink=sink,
+                tool_call_id=call.call_id,
+            )
+            if content is not None:
+                shown[terminal_id] = content
+        return shown
 
     def _note_diffs(self, chat: _Chat, call: ToolCall) -> None:
         """A running call shows diffs: remember them, and the files before it runs."""
@@ -1756,6 +1790,7 @@ class AcpSession:
                 # still full: say so rather than lose the messages silently.
                 await self._drop_queued_steers(chat, sink)
                 chat.sink = None
+                self._methods.turn_ended(chat.acp_session_id)
                 if chat.host_tools:
                     chat.host_tools = ()
                     self._bridge.tools_changed(chat.uri)

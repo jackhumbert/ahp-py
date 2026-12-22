@@ -193,12 +193,18 @@ class ToolCall:
 
 
 def text_of(
-    content: Sequence[Mapping[str, Any]], *, shown: Collection[str] = ()
+    content: Sequence[Mapping[str, Any]],
+    *,
+    shown: Collection[str] = (),
+    terminals: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """ACP tool-call content as the host's tool result parts.
 
-    `content` blocks carry their text; `terminal` ids mean nothing without
-    ACP's terminal methods, which this client does not offer.
+    `content` blocks carry their text. A `terminal` item becomes the entry of
+    *terminals* (AHP's `ToolResultTerminalContent`, made by
+    `ClientMethods.show`) for its `terminalId`, in the content's own order; an id
+    with no entry (not one this session's agent made, or nothing to show it with)
+    is left out.
 
     An `image` block becomes an `embeddedResource` part (AHP's
     `ToolResultEmbeddedResourceContent`: base64 `data` and a `contentType`),
@@ -236,6 +242,10 @@ def text_of(
                     parts.append({"type": "text", "text": f"[{mime} image left out: {size} KiB]"})
                 else:
                     parts.append({"type": "embeddedResource", "data": data, "contentType": mime})
+        elif kind == "terminal":
+            shown_terminal = (terminals or {}).get(str(item.get("terminalId")))
+            if shown_terminal is not None:
+                parts.append(dict(shown_terminal))
         elif kind == "diff":
             path = str(item.get("path", ""))
             if path in shown:

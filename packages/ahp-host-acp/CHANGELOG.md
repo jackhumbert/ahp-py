@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — host-run commands are shown as AHP terminals
+
+- With `[policy] host_tools = true`, a command the agent runs through `terminal/*` opens an AHP
+  terminal when a tool call's content first references it, with the output so far, then live output
+  and the exit code. The call's running output and result carry a `terminal` item. A terminal no
+  call references opens nothing, and one chat's ACP session cannot surface another's.
+- A released terminal's output is kept until its turn ends, so a call that references it after
+  `terminal/release` still shows it. A queue that overflows writes a line saying output was skipped.
+  A publishing failure is logged and never reaches the agent.
+
 ### Added — annotation attachments
 
 - An `annotations` attachment reaches the agent as an embedded markdown resource, or text without

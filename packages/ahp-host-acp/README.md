@@ -18,6 +18,8 @@ reference agent (`ahp-acp-openai`).
 
 ## What a client sees
 
+- **Terminals** for the commands the agent runs through the host (`[policy] host_tools`), live
+  and retained, referenced from the tool call's result.
 - Streaming text and reasoning (`agent_message_chunk`, `agent_thought_chunk`).
 - Tool calls as rows named for their ACP `kind` ("Run command", "Read",
   "Edit"...), with the agent's own one-line purpose under them while they run,
@@ -636,6 +638,15 @@ the command still runs). A command's words are judged as paths as well, so
 `cat .env` is denied by `**/.env`; that is best effort over the command text
 (see `ahp-host`'s README for what it cannot see). An agent that ignores these methods and uses its own file and shell tools
 is contained only by the launcher and `env_allow` sandbox, so pair them.
+
+A command the host runs is shown to clients as an AHP terminal, opened when a tool call's content
+first references it (`{"type": "terminal", "terminalId"}`): the output so far, then live output, in
+order, then the exit code. The call's running output and result carry a `terminal` item pointing at
+it; a terminal no call references opens nothing. One chat's ACP session cannot surface another's
+terminal. A terminal released with `terminal/release` can still be shown by a call that references it
+before its turn ends. Output a slow client could not keep up with is skipped, with a line in the
+terminal saying how much; the agent is never slowed by it, and a command still running when the
+session closes is killed and its terminal marked exited.
 
 ```toml
 [policy]

@@ -60,6 +60,11 @@ The prompt text picks the behaviour:
                    request (with this session's id; a string ``"$terminal"`` in params
                    becomes the last reply's ``terminalId``); reply a JSON array of each
                    ``result``, or ``{"error": ...}``
+- ``termflow J``   J is a JSON array of steps run in order: ``{"create": {command, args}}`` starts
+                   a terminal; ``{"await_output": true}`` polls `terminal/output` until it holds
+                   something; ``{"update": body}`` sends `body` as a `session/update` (a string
+                   ``"$terminal"`` anywhere in it becomes the terminal's id); ``{"wait": true}``
+                   and ``{"release": true}`` call those methods; reply "done"
 - ``structured J``  J is a JSON array of argument objects. List the relay's tools; if
                    ``StructuredOutput`` is not among them, reply "no StructuredOutput
                    tool". Otherwise call it once per object (a call titled
@@ -469,6 +474,36 @@ def client_requests(session_id: str, items: list[dict[str, Any]]) -> list[Any]:
     return replies
 
 
+def substitute(value: Any, terminal: Any) -> Any:
+    if value == "$terminal":
+        return terminal
+    if isinstance(value, dict):
+        return {key: substitute(item, terminal) for key, item in value.items()}
+    if isinstance(value, list):
+        return [substitute(item, terminal) for item in value]
+    return value
+
+
+def terminal_flow(session_id: str, steps: list[dict[str, Any]]) -> None:
+    terminal: Any = None
+    for step in steps:
+        if "create" in step:
+            terminal = ask("terminal/create", {**step["create"], "sessionId": session_id})[
+                "result"
+            ]["terminalId"]
+        elif "await_output" in step:
+            while not ask("terminal/output", {"sessionId": session_id, "terminalId": terminal})[
+                "result"
+            ]["output"]:
+                pass
+        elif "update" in step:
+            update(session_id, substitute(step["update"], terminal))
+        elif "wait" in step:
+            ask("terminal/wait_for_exit", {"sessionId": session_id, "terminalId": terminal})
+        elif "release" in step:
+            ask("terminal/release", {"sessionId": session_id, "terminalId": terminal})
+
+
 def prompt(session_id: str, words: str) -> dict[str, Any]:
     if words != "whoami":
         state["histories"].setdefault(session_id, []).append(words)
@@ -565,6 +600,10 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
         return {"stopReason": "end_turn", "_meta": {"cost": {"usd": 1}, "ahp-py/x": 1}}
     if words == "caps":
         text(session_id, json.dumps(state["client_caps"]))
+        return {"stopReason": "end_turn"}
+    if words.startswith("termflow "):
+        terminal_flow(session_id, json.loads(words[9:]))
+        text(session_id, "done")
         return {"stopReason": "end_turn"}
     if words.startswith("clients "):
         text(session_id, json.dumps(client_requests(session_id, json.loads(words[8:]))))
