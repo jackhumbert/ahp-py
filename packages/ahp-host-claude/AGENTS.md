@@ -15,7 +15,9 @@ server's AGENTS.md requires ("Adding a provider adapter").
   (`/` and `@`), `history.py` (turn marks, edit-and-resend cuts, fork points),
   `edits.py` (edit previews, per-call diffs, changesets), `transcripts.py`
   (another chat's turns as text), `background.py` (tasks and subagent worker
-  chats), `client_tools.py`, `remote_control.py` (control requests the SDK
+  chats), `client_tools.py`, `plugins.py` (plugins a client publishes, loaded from an
+  allowlist: what reaches disk is a security decision, tested in
+  `tests/test_plugins.py`), `remote_control.py` (control requests the SDK
   does not wrap), `claude_ai.py` (claude.ai mirrors), `model_responses.py` (`ext-model-responses`:
   one-off model calls, each one SDK query with Claude Code's own system
   prompt, tools and settings switched off; the docstring records what the CLI

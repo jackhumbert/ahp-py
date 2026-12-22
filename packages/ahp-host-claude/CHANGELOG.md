@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added — plugins a client publishes are loaded
+
+- A plugin a client publishes into a session (and an automation run's captured copy) is loaded
+  into Claude Code through `ClaudeAgentOptions.plugins`, for every chat of a session with a
+  folder; a claude.ai mirror and a session with no folder load none. Only an allowlist is
+  written to a per-session directory under the state directory: skills (with their supporting
+  files), commands and agents. Hooks, MCP and LSP configuration, settings, `bin` and the
+  client's manifest are never read; frontmatter keeps only `name`, `description`,
+  `argument-hint`, `model`, `disable-model-invocation`, `user-invocable` (and an agent's
+  `tools`), so `allowed-tools`, `hooks`, `mcpServers` and `permissionMode` never reach disk; a
+  file with an embedded shell command is skipped; names are single plain components; file
+  count, size, depth and plugin count are bounded. What was left out is the plugin's `degraded`
+  load message, and a plugin with nothing loadable is `error`.
+- The plugin is one entry in the customization tree with the client's own id, uri, name and
+  `clientId`, not a second one under the directory Claude Code reports; its skills and agents
+  are its children. It is read in the background (never inside `active_clients_changed`), is
+  not re-read while its `nonce` is unchanged, and a change restarts Claude Code on the same
+  conversation, now if idle, else after the turn. The first turn waits a few seconds for a
+  plugin still loading and says so if it goes on without it.
+
 ### Added — annotation attachments
 
 - An `annotations` attachment reaches Claude as text (file path, range, resolved or open, every

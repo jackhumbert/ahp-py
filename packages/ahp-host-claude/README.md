@@ -159,6 +159,38 @@ Status: pre-alpha.
     that agent (`--agent`), restarting on the same conversation when the pick
     changes. Whatever permission mode the agent's own file sets, the session's
     approval mode is put back.
+- **Plugins a client publishes** (`SessionState.activeClients[].customizations`,
+  and the copies an automation run carries) are loaded into Claude Code, for
+  every chat of a session that has a folder. Claude Code runs much of what a
+  plugin carries on its own authority, outside the approval gate, so only an
+  allowlist is loaded: `skills/<name>/SKILL.md` with that skill's supporting
+  files, `commands/**/*.md` and `agents/**/*.md`. Hooks, MCP and LSP
+  configuration, settings, `bin`, monitors, output styles and the client's own
+  manifest are never read; a manifest with only a sanitised name is written
+  instead. In a markdown file's frontmatter only `name`, `description`,
+  `argument-hint`, `model`, `disable-model-invocation` and `user-invocable`
+  (and an agent's `tools`, which can only narrow what it may use) are kept, as
+  simple scalars: `allowed-tools`, `hooks`, `mcpServers`, `permissionMode` and
+  every other key are dropped, and a file whose frontmatter is anything but
+  plain `key: value` lines is skipped. A file with an embedded shell command
+  (`` !`cmd` `` or a fenced ```` ```! ```` block, which Claude Code runs while
+  expanding the file) is skipped. Names must be a single plain ASCII path
+  component, with nothing Windows reserves; supporting files are written
+  non-executable, and anything they run still goes through the Bash tool's
+  approval; a `SKILL.md` or hidden directory nested inside a skill is skipped.
+  File count, size, depth and the number of plugins are bounded.
+  Whatever was left out, and why, is the plugin's `degraded` load message (and
+  logged); a plugin with nothing loadable, or a session with no folder, is
+  `error`. The plugin appears once, as the client's own entry, not again under
+  the directory Claude Code reports. Plugins are written to a per-session
+  directory under the state directory, one per content version, and removed
+  with the session. They are read in the background, never inside the client's
+  own notification; the first turn waits a few seconds for a plugin still
+  loading, then goes on without it and says so. A change (a plugin published,
+  changed by `nonce`, switched off, or its client leaving) restarts Claude Code
+  on the same conversation, as changed client tools do. Not loaded: an `@file`
+  reference or a `${...}` substitution in a body is still Claude Code's own to
+  expand.
 - **Edit-and-resend** (`chat/truncated`): the turns a client takes back are
   forgotten by Claude too. Each turn's place in Claude Code's transcript is
   kept with the session, and Claude restarts at the turn kept

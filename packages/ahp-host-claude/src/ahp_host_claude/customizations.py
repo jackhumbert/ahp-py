@@ -48,6 +48,7 @@ from typing import Any, Final
 from urllib.parse import quote
 
 __all__ = [
+    "ClaimedPlugin",
     "Sources",
     "Tree",
     "agent_id",
@@ -85,6 +86,26 @@ def config_dir() -> Path:
     """Claude Code's configuration directory: ``CLAUDE_CONFIG_DIR``, else ``~/.claude``."""
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
     return Path(configured).expanduser() if configured else Path.home() / ".claude"
+
+
+@dataclass(frozen=True)
+class ClaimedPlugin:
+    """A plugin a client published and this adapter wrote out for Claude Code (`plugins.py`).
+
+    Claude Code reports it at the directory it was written to, under the name
+    in the manifest written there; the tree shows it as the client's own
+    entry instead (its id, uri and name, with the load state), never a second
+    time under that path. *publish* is false for an automation run's captured
+    copy, whose entry the host already put in the tree.
+    """
+
+    id: str
+    uri: str
+    name: str
+    client_id: str | None
+    load: Mapping[str, Any]
+    path: Path | None
+    publish: bool = True
 
 
 @dataclass
@@ -154,6 +175,11 @@ class _Container:
     entry: dict[str, Any]
     path: Path | None
     children: list[dict[str, Any]] = field(default_factory=list)
+    #: A client's plugin: its files are on this machine at *path*, but its
+    #: children are named by the client's own *base* URI.
+    base: str | None = None
+    claimed: bool = False
+    publish: bool = True
 
 
 class _Builder:
@@ -165,8 +191,10 @@ class _Builder:
         disabled: Collection[str],
         workspace: str | None,
         hidden_servers: Collection[str],
+        claimed: Mapping[str, ClaimedPlugin],
     ) -> None:
         self.sources = sources
+        self.claimed = claimed
         self.cwd = cwd
         self.config = config
         self.disabled = disabled
@@ -179,6 +207,8 @@ class _Builder:
         tools = _names(init.get("tools")) if "tools" in init else None
         self.skills_usable = tools is None or "Skill" in tools
         self.agents_usable = tools is None or bool(tools & {"Agent", "Task"})
+        for manifest, claim in claimed.items():
+            self._plugin(manifest, claim.path)
         for plugin in init.get("plugins") or ():
             if isinstance(plugin, Mapping) and isinstance(plugin.get("name"), str):
                 path = plugin.get("path")
@@ -213,6 +243,28 @@ class _Builder:
         # where its skills say only `name`.
         name = name.partition("@")[0] or name
         container = self.plugins.get(name)
+        claim = self.claimed.get(name)
+        if container is None and claim is not None:
+            shown: dict[str, Any] = {
+                "type": "plugin",
+                "id": claim.id,
+                "uri": claim.uri,
+                "name": claim.name,
+            }
+            if claim.client_id is not None:
+                shown["clientId"] = claim.client_id
+            shown["enablement"] = (
+                [{"kind": "session", "enabled": False}] if claim.id in self.disabled else []
+            )
+            shown["load"] = dict(claim.load)
+            container = _Container(
+                entry=shown,
+                path=claim.path,
+                base=claim.uri,
+                claimed=True,
+                publish=claim.publish,
+            )
+            self.plugins[name] = container
         if container is None:
             identifier = plugin_id(name)
             uri = path.as_uri() if path is not None else f"urn:claude-code:plugin:{quote(name)}"
@@ -252,6 +304,26 @@ class _Builder:
 
     # -- children --------------------------------------------------------
 
+    @staticmethod
+    def _plugin_file(container: _Container, candidates: Sequence[str], fallback: str) -> str:
+        """The URI of the first of *candidates* inside the plugin's directory, else *fallback*.
+
+        A client's plugin is named by the client's own URI, not by where it
+        was written here.
+        """
+        assert container.path is not None
+        chosen = fallback
+        for relative in candidates:
+            try:
+                if (container.path / relative).is_file():
+                    chosen = relative
+                    break
+            except OSError:
+                continue
+        if container.base is not None:
+            return f"{container.base.rstrip('/')}/{quote(chosen)}"
+        return (container.path / chosen).as_uri()
+
     def _child(self, kind: str, identifier: str, uri: str, name: str) -> dict[str, Any]:
         # Only a skill can be switched off (a deny rule); an agent cannot.
         enabled = kind != "skill" or identifier not in self.disabled
@@ -275,12 +347,14 @@ class _Builder:
                 shown = short
                 container = self._plugin(owner)
                 if container.path is not None:
-                    uri = _first_existing(
+                    uri = self._plugin_file(
+                        container,
                         [
-                            container.path / "skills" / short / "SKILL.md",
-                            container.path / "commands" / f"{short}.md",
+                            f"skills/{short}/SKILL.md",
+                            f"commands/{short}.md",
+                            f"commands/{short.replace(':', '/')}.md",
                         ],
-                        container.path / "skills" / short,
+                        f"skills/{short}",
                     )
                 else:
                     uri = f"{container.entry['uri']}:skill:{quote(short)}"
@@ -324,7 +398,11 @@ class _Builder:
                 container = self._plugin(owner if short else name)
                 short = short or name
                 if container.path is not None:
-                    uri = (container.path / "agents" / f"{short}.md").as_uri()
+                    uri = self._plugin_file(
+                        container,
+                        [f"agents/{short}.md", f"agents/{short.replace(':', '/')}.md"],
+                        f"agents/{short}.md",
+                    )
                 else:
                     uri = f"{container.entry['uri']}:agent:{quote(short)}"
             elif source in _USER or source in _PROJECT:
@@ -390,7 +468,14 @@ class _Builder:
         servers = self.mcp_servers()
         out: list[dict[str, Any]] = []
         for _, container in sorted(self.plugins.items()):
-            out.append({**container.entry, "children": container.children})
+            if not container.publish:
+                continue
+            entry = {**container.entry}
+            # Until Claude Code has said what the plugin holds, the host's own
+            # reading of the client's plugin stays: "absent" is "not parsed yet".
+            if not container.claimed or self.sources.init is not None:
+                entry["children"] = container.children
+            out.append(entry)
         for key in ("user:skill", "project:skill", "user:agent", "project:agent"):
             directory = self.directories.get(key)
             if directory is not None and directory.children:
@@ -408,13 +493,15 @@ def build(
     disabled: Collection[str] = (),
     workspace: str | None = None,
     hidden_servers: Collection[str] = (),
+    claimed: Mapping[str, ClaimedPlugin] | None = None,
 ) -> Tree:
     """The session's customization tree, from what Claude Code has said so far.
 
     *disabled* are the ids a client switched off here, carried into the tree
     so republishing it does not switch them back on. *workspace* is the
     session's primary folder as clients see it, for the enablement Claude Code
-    keeps per project.
+    keeps per project. *claimed* are the client plugins written out for Claude
+    Code, by the name it knows them by: each is one entry, the client's own.
     """
     return _Builder(
         sources,
@@ -423,4 +510,5 @@ def build(
         disabled,
         workspace,
         hidden_servers,
+        claimed if claimed is not None else {},
     ).build()

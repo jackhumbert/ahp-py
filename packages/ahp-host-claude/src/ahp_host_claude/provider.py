@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -87,6 +88,7 @@ from ahp_host_claude import (
     edits,
     history,
     model_responses,
+    plugins,
     questions,
     show_image,
 )
@@ -680,6 +682,8 @@ class ClaudeSession:
         self.disabled: set[str] = set(disabled)
         #: The skills the running client was started without.
         self._started_denied: tuple[str, ...] = ()
+        #: The client plugin directories the running client was started with.
+        self._started_plugins: tuple[Path, ...] = ()
         #: The custom agent the next turn runs as (`--agent`), and the one the
         #: running client was started as.
         self._agent: str | None = None
@@ -840,6 +844,9 @@ class ClaudeSession:
         if tools:
             # Pictures the agent shows: it reads a file, so only with a folder.
             servers[show_image.SERVER] = show_image.server(self._show_image)
+            # Plugins clients published (`plugins.py`): customizations need a folder too.
+            if directories := self._wanted_plugins():
+                options["plugins"] = [{"type": "local", "path": str(d)} for d in directories]
         if servers:
             options["mcp_servers"] = servers
         if _FORWARDS_SUBAGENT_TEXT:
@@ -881,6 +888,20 @@ class ClaudeSession:
             env=self._env(),
             **options,
         )
+
+    def _wanted_plugins(self) -> tuple[Path, ...]:
+        """The client plugins Claude Code is started with: none, for a session that has none."""
+        return ()
+
+    def _claimed(self) -> Mapping[str, customizations.ClaimedPlugin]:
+        """The client plugins written out for Claude Code, by its name for each."""
+        return {}
+
+    async def _plugins_ready(self, sink: TurnSink) -> None:
+        """Before a turn: give plugins a client published a moment to load."""
+
+    def _prune_plugins(self) -> None:
+        """Remove the plugin versions no running client of the session uses."""
 
     def _denied_skills(self) -> tuple[str, ...]:
         """The skills a client switched off here, alone or with their plugin.
@@ -1002,6 +1023,8 @@ class ClaudeSession:
             self._started_host_tools = self._host_tools if self.mirror_of is None else ()
             self._started_agent = self._agent
             self._started_denied = self._denied_skills()
+            self._started_plugins = self._wanted_plugins() if self.mirror_of is None else ()
+            self._prune_plugins()
             client = self._client_factory(options)
             try:
                 await client.connect()
@@ -1122,6 +1145,8 @@ class ClaudeSession:
                 await client.disconnect()
             except Exception:
                 log.exception("disconnecting the Claude client failed")
+        self._started_plugins = ()
+        self._prune_plugins()
 
     async def cancel(self, reason: str | None = None) -> None:
         if self._client is not None:
@@ -1293,6 +1318,7 @@ class ClaudeSession:
             disabled=self.disabled,
             workspace=self._workspace_uri(),
             hidden_servers=(client_tools.SERVER, client_tools.HOST_SERVER),
+            claimed=self._claimed(),
         )
 
     async def _refresh_mcp(self) -> None:
@@ -1991,6 +2017,7 @@ class ClaudeSession:
 
     async def _client_for(self, sink: TurnSink) -> SdkClient | None:
         """The running client, (re)started as the session now needs; None if it cannot be."""
+        await self._plugins_ready(sink)
         if self._restart_pending:
             await self._restart_client()
         try:
@@ -2804,9 +2831,22 @@ class LocalClaudeSession(ClaudeSession):
         *,
         chat_states: Mapping[str, Any] | None = None,
         on_chat: Callable[[str, ClaudeSession | None], None] | None = None,
+        plugin_dir: Path | None = None,
         **fields: Any,
     ) -> None:
         super().__init__(context, **fields)
+        #: The plugins clients published into the session (`plugins.py`): the
+        #: default chat's session holds them for all its chats.
+        self._plugins: plugins.ClientPlugins | None = None
+        if plugin_dir is not None:
+            key = hashlib.sha256(context.session_uri.encode()).hexdigest()[:16]
+            self._plugins = plugins.ClientPlugins(
+                publisher=context.publisher,
+                directory=plugin_dir / key,
+                blocked=self._plugins_blocked,
+                disabled=self._plugin_disabled,
+                changed=self._plugins_changed,
+            )
         #: The default chat's session, when this is another chat's.
         self._parent: LocalClaudeSession | None = None
         #: The session's other chats, by URI.
@@ -3075,14 +3115,82 @@ class LocalClaudeSession(ClaudeSession):
     async def working_directories_changed(self, directories: Sequence[str]) -> None:
         await super().working_directories_changed(directories)
         if self._parent is None:
+            self._refresh_plugins()
             for child in list(self._chats.values()):
                 await child._set_folders(tuple(directories), child.subset)
 
     async def active_clients_changed(self, clients: Sequence[Mapping[str, Any]]) -> None:
+        # Only schedules: reading a client's plugin from inside this call, which
+        # runs in that client's own notification handler, would deadlock.
+        self._refresh_plugins(reread=True)
         await super().active_clients_changed(clients)
         if self._parent is None:
             for child in list(self._chats.values()):
                 await ClaudeSession.active_clients_changed(child, clients)
+
+    # -- client plugins ------------------------------------------------------
+
+    def _plugin_owner(self) -> LocalClaudeSession:
+        return self._parent if self._parent is not None else self
+
+    def _refresh_plugins(self, *, reread: bool = False) -> None:
+        manager = self._plugin_owner()._plugins
+        if manager is not None:
+            manager.publisher = self.context.publisher
+            manager.refresh(reread=reread)
+
+    def _plugins_blocked(self) -> str | None:
+        try:
+            if self._access()[2]:
+                return None
+        except PermissionError:
+            pass
+        return "this session has no folder, so Claude Code runs without tools or customizations"
+
+    def _plugin_disabled(self, plugin_id: str) -> bool:
+        return plugin_id in self.disabled or plugins.host_disabled(
+            self.context.publisher, plugin_id
+        )
+
+    def _wanted_plugins(self) -> tuple[Path, ...]:
+        manager = self._plugin_owner()._plugins
+        if manager is None:
+            return ()
+        try:
+            return manager.dirs() if self._access()[2] else ()
+        except PermissionError:
+            return ()
+
+    def _claimed(self) -> Mapping[str, customizations.ClaimedPlugin]:
+        manager = self._plugin_owner()._plugins
+        return manager.claims() if manager is not None else {}
+
+    async def _plugins_ready(self, sink: TurnSink) -> None:
+        manager = self._plugin_owner()._plugins
+        if manager is None:
+            return
+        self._refresh_plugins()
+        if not await manager.settle():
+            await sink.system_notification(
+                "Plugins a client published are still loading, so this turn runs without them."
+            )
+
+    def _prune_plugins(self) -> None:
+        owner = self._plugin_owner()
+        if owner._plugins is not None:
+            in_use = [d for s in (owner, *owner._chats.values()) for d in s._started_plugins]
+            owner._plugins.prune(in_use)
+
+    async def _plugins_changed(self) -> None:
+        """What is loaded changed: restart the clients using the old, and say what is there."""
+        for session in (self, *self._chats.values()):
+            if session._client is None or session._wanted_plugins() == session._started_plugins:
+                continue
+            session._restart_pending = True
+            if not session._lock.locked() and session._turn is None:
+                await session._restart_client()
+        await self._publish_customizations()
+        self._prune_plugins()
 
     async def archived_changed(self, is_archived: bool) -> None:
         await super().archived_changed(is_archived)
@@ -3097,6 +3205,8 @@ class LocalClaudeSession(ClaudeSession):
         for child in children:
             await child.aclose()
         await super().aclose()
+        if self._plugins is not None:
+            await self._plugins.close()
 
     async def _save(self) -> None:
         if self._parent is not None:
@@ -3316,6 +3426,16 @@ class LocalClaudeSession(ClaudeSession):
           off, so the tree is published again as it is: the toggle visibly
           does not take, rather than looking as if it did.
         """
+        owner = self._plugin_owner()
+        if owner._plugins is not None and customization_id in owner._plugins.ids():
+            # A client's plugin is not loaded while it is off.
+            if enabled:
+                self.disabled.discard(customization_id)
+            else:
+                self.disabled.add(customization_id)
+            await self._save()
+            self._refresh_plugins()
+            return
         if customization_id in self._tree.mcp:
             if enabled:
                 await self.start_mcp_server(customization_id)
@@ -3747,6 +3867,8 @@ class ClaudeProvider:
             on_model_usage=self._learned_from,
             usage_per_message=self.usage_per_message,
             on_chat=self._register_chat,
+            plugin_dir=(self._state_dir if self._state_dir is not None else DEFAULT_STATE)
+            / "plugins",
             **fields,
         )
 
