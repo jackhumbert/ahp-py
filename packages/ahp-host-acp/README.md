@@ -110,8 +110,9 @@ its own and opens a session in it, which is closed again when the agent offers
 `session/close` and otherwise stays in its history; one answer is reused for
 15 seconds.
 
-Side chats are opt-in (see below). Not yet: annotation attachments (they live on a host channel this
-adapter does not read); telling the agent *why* a call was declined -- ACP's
+Side chats are opt-in (see below). Annotations attached to a message reach the agent as text (the
+file, its range, whether it is resolved, every entry oldest first), embedded when the agent takes
+embedded context. Not yet: telling the agent *why* a call was declined -- ACP's
 permission answer has no field for a reason or a suggestion, so they stay in
 the transcript. The client filesystem and terminal methods are offered only
 with `[policy] host_tools = true` (see Security).

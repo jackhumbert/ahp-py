@@ -24,7 +24,11 @@ never a failed turn:
 - **`chat`**: the transcript the host resolved (`UserMessage.attached_chats`,
   "supply it as model context"), as an embedded markdown resource named by
   the chat's URI, or as text for an agent without embedded context.
-- **`annotations`** live on a host channel this adapter does not read: left out.
+- **`annotations`**: the annotations the host resolved
+  (`UserMessage.attached_annotations`), as text from
+  `ahp_host.provider.annotations`: an embedded markdown resource named by the
+  channel's URI, or text for an agent without embedded context. Files are named
+  by their real path when this host serves them.
 
 A forked session whose agent could not fork is given the copied transcript
 the same way, ahead of the message (see `AcpSession`).
@@ -39,7 +43,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from ahp_host.provider.base import AttachedChat, UserMessage
+from ahp_host.provider.annotations import render_annotations
+from ahp_host.provider.base import AttachedAnnotations, AttachedChat, UserMessage
 
 from ahp_host_acp.roots import Roots
 
@@ -158,7 +163,27 @@ class PromptBuilder:
                 blocks.extend(self._attachment(attachment))
         for chat in message.attached_chats:
             blocks.append(self._chat(chat))
+        for attached in message.attached_annotations:
+            blocks.append(self._annotations(attached))
         return blocks
+
+    def _annotations(self, attached: AttachedAnnotations) -> dict[str, Any]:
+        def path_of(uri: str) -> str | None:
+            real = self._roots.real_path(uri)
+            return str(real) if real is not None else None
+
+        body = render_annotations(attached, display=path_of)
+        label = attached.label or "Attached annotations"
+        if self.embedded:
+            return {
+                "type": "resource",
+                "resource": {
+                    "uri": attached.resource,
+                    "mimeType": "text/markdown",
+                    "text": f"# {label}\n\n{body}",
+                },
+            }
+        return text(f"Context -- {label} ({attached.resource}):\n\n{body}")
 
     def _chat(self, chat: AttachedChat) -> dict[str, Any]:
         label = chat.label or "Attached chat"
@@ -178,6 +203,8 @@ class PromptBuilder:
             return [text(shown)] if isinstance(shown, str) and shown.strip() else []
         if kind == "chat":
             return []  # resolved by the host: `attached_chats`
+        if kind == "annotations":
+            return []  # resolved by the host: `attached_annotations`
         log.info("left out attachment %r (%s): nothing an ACP agent can take", label, kind)
         return []
 

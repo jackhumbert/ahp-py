@@ -612,6 +612,15 @@ as `UserMessage.attached_chats` — each an `AttachedChat` with `resource`,
 `end_turn`, `label` and the `turns` through `end_turn`. Attachments inside
 those turns stay references.
 
+**Annotation attachments.** A message can attach annotations
+(`MessageAnnotationsAttachment`). The host resolves them when the turn starts
+as `UserMessage.attached_annotations` — each an `AttachedAnnotations` with
+`resource`, `label`, the wire `annotations` in channel order (all of them when
+the attachment names no ids), `missing` ids and `available`. Only the
+annotations channel of the session that owns the chat is read; any other URI is
+`available=False` with no annotations. `ahp_host.provider.annotations.render_annotations`
+turns one into the text an agent can read, bounded and saying what it cut.
+
 ## Resuming a failed turn
 
 A turn that failed on something transient — a rate limit, a dropped

@@ -1391,9 +1391,16 @@ class ClaudeSession:
         text = message.text.strip()
         if not self._accepting_steers or client is None or not text:
             return False
+        content = prompt_content(
+            text,
+            message.raw,
+            self._roots,
+            message.attached_chats,
+            message.attached_annotations,
+        )
         message_id = self._send_id()
         self._steers_pending.add(message_id)
-        await client.query(_user_message(text, message_id, priority="next"))
+        await client.query(_user_message(content, message_id, priority="next"))
         return True
 
     def _send_id(self) -> str:
@@ -1968,7 +1975,11 @@ class ClaudeSession:
                 content = self._seeded(
                     self._note_rewind(
                         prompt_content(
-                            message.text, message.raw, self._roots, message.attached_chats
+                            message.text,
+                            message.raw,
+                            self._roots,
+                            message.attached_chats,
+                            message.attached_annotations,
                         )
                     )
                 )

@@ -181,6 +181,7 @@ from ahp_host.core.terminals import (
 from ahp_host.core.turn import (
     ActionTurnSink,
     TurnRunner,
+    attached_annotations,
     attached_chats,
     tool_call_dispatch_rejection,
     user_message,
@@ -10412,6 +10413,7 @@ class Host:
                 lambda: self._mirror_summary(session),
                 self._advertise_resource,
                 content=session.content,
+                annotations_uri=session.annotations_uri,
             )
             session.runners[channel] = runner
             task = asyncio.create_task(
@@ -10785,7 +10787,10 @@ class Host:
         if isinstance(identifier, str):
             handed_off.add(identifier)
         steering = user_message(
-            message, chat_uri=channel, attached=attached_chats(self.sequencer, message)
+            message,
+            chat_uri=channel,
+            attached=attached_chats(self.sequencer, message),
+            annotations=attached_annotations(self.sequencer, message, session.annotations_uri),
         )
         text = steering.text
         try:

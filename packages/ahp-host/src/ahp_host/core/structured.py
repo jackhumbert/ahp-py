@@ -399,6 +399,7 @@ class StructuredTurn:
                 text=text,
                 raw={"text": text, "origin": {"kind": "user"}},
                 attached_chats=(),
+                attached_annotations=(),
                 continues_turn=True,
                 host_tools=host_tools,
             )

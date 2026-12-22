@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added — annotation attachments
+
+- An `annotations` attachment reaches Claude as text (file path, range, resolved or open, every
+  entry oldest first) in its place in the attachment order, instead of "not supported by this host".
+
+### Fixed — a steered message keeps its attachments
+
+- `steer` sends the message's attachments (files, images, chats, annotations) with its text. They
+  were dropped.
+
 ### Changed — `steer` accepts `message_id`
 
 - `steer` takes ahp-host's optional `message_id` keyword and ignores it.

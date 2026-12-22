@@ -307,7 +307,11 @@ chat's folder subset, which the host keeps inside the session's set — a
 1.0.0 requires. A **chat attachment** (`MessageChatAttachment`) has its
 `endTurn` pinned when the message is accepted, is refused when it names an
 unknown chat or turn, and reaches the provider resolved
-(`UserMessage.attached_chats`).
+(`UserMessage.attached_chats`). An **annotations attachment**
+(`MessageAnnotationsAttachment`) is resolved from the annotations channel of
+the session that owns the chat when the turn starts
+(`UserMessage.attached_annotations`); any other channel resolves as
+unavailable, with nothing read.
 
 **Per-chat agents (AHP 1.1.0).** A chat can run on an agent other than its session's:
 `Host(..., multiple_chat_providers=True)` (`--multiple-chat-providers` in the demo, which also

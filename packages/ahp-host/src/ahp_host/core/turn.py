@@ -34,6 +34,7 @@ from ahp_host.core.structured import StructuredOutputFailed, StructuredTurn, out
 from ahp_host.provider.base import (
     HOST_CLIENT_ID,
     AgentSession,
+    AttachedAnnotations,
     AttachedChat,
     AuthChallenge,
     ClientToolCall,
@@ -51,6 +52,7 @@ from ahp_host.provider.changes import FileChange
 __all__ = [
     "ActionTurnSink",
     "TurnRunner",
+    "attached_annotations",
     "attached_chats",
     "markdown_text",
     "tool_call_dispatch_rejection",
@@ -1361,6 +1363,7 @@ def user_message(
     *,
     chat_uri: str | None = None,
     attached: Sequence[AttachedChat] = (),
+    annotations: Sequence[AttachedAnnotations] = (),
     principal: str | None = None,
 ) -> UserMessage:
     """A wire `Message` in provider terms.
@@ -1377,6 +1380,7 @@ def user_message(
         agent_uri=_agent_uri(message.get("agent")),
         chat_uri=chat_uri,
         attached_chats=tuple(attached),
+        attached_annotations=tuple(annotations),
         principal=principal,
     )
 
@@ -1423,6 +1427,56 @@ def attached_chats(sequencer: Sequencer, message: Any) -> tuple[AttachedChat, ..
                 end_turn=end_turn,
                 label=label if isinstance(label, str) else None,
                 turns=tuple(transcript),
+            )
+        )
+    return tuple(resolved)
+
+
+def attached_annotations(
+    sequencer: Sequencer, message: Any, owned: str | None
+) -> tuple[AttachedAnnotations, ...]:
+    """Resolve a message's `MessageAnnotationsAttachment`s against the channel.
+
+    *owned* is the annotations channel of the session owning the chat the
+    message was sent to, as the host's session object names it. It is the only
+    channel read: any other URI -- another session's, another kind of channel,
+    an unknown one -- resolves as unavailable with no annotations, so an
+    attachment cannot read a session its sender may not see. The message is
+    not rejected for it.
+
+    `annotationIds` absent means every annotation; an empty list means none.
+    Deep-copied, so a later edit does not change what was resolved.
+    """
+    attachments = message.get("attachments") if isinstance(message, Mapping) else None
+    resolved: list[AttachedAnnotations] = []
+    for attachment in attachments if isinstance(attachments, list) else []:
+        if not isinstance(attachment, Mapping) or attachment.get("type") != "annotations":
+            continue
+        resource = attachment.get("resource")
+        if not isinstance(resource, str):
+            continue
+        label = attachment.get("label")
+        name = label if isinstance(label, str) else None
+        if owned is None or resource != owned:
+            resolved.append(AttachedAnnotations(resource, name, available=False))
+            continue
+        state = sequencer.state_of(resource)
+        held = state.get("annotations") if isinstance(state, Mapping) else None
+        entries = [a for a in held if isinstance(a, Mapping)] if isinstance(held, list) else []
+        wanted = attachment.get("annotationIds")
+        if isinstance(wanted, list):
+            ids = [i for i in wanted if isinstance(i, str)]
+            chosen = [a for a in entries if a.get("id") in ids]
+            present = {a.get("id") for a in chosen}
+            missing = tuple(dict.fromkeys(i for i in ids if i not in present))
+        else:
+            chosen, missing = entries, ()
+        resolved.append(
+            AttachedAnnotations(
+                resource,
+                name,
+                annotations=tuple(copy.deepcopy(dict(a)) for a in chosen),
+                missing=missing,
             )
         )
     return tuple(resolved)
@@ -1521,11 +1575,14 @@ class TurnRunner:
         advertise_resource: Callable[[str], None] | None = None,
         *,
         content: ContentStore | None = None,
+        annotations_uri: str | None = None,
     ) -> None:
         self._sequencer = sequencer
         self._channel = channel
         self._pending = pending if pending is not None else PendingRequests()
         self._session_uri = session_uri
+        #: The one annotations channel an attachment on this chat may read.
+        self._annotations_uri = annotations_uri
         self._session_changed = session_changed
         self._advertise_resource = advertise_resource
         self._content = content
@@ -1593,6 +1650,7 @@ class TurnRunner:
                 # session, and nothing told it which one a message was for.
                 chat_uri=self._channel,
                 attached=attached_chats(self._sequencer, message),
+                annotations=attached_annotations(self._sequencer, message, self._annotations_uri),
                 principal=principal,
             )
             # Inside `_drive`, so a bad `_meta` value fails the turn with the

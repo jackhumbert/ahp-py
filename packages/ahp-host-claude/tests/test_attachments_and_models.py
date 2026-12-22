@@ -334,3 +334,92 @@ async def test_a_chat_attachment_reaches_claude_with_the_message(tmp_path: Path)
         RecordingSink(),
     )
     assert text_of(clients[0].prompts[0])[1]["text"].endswith("User: earlier")
+
+
+def _annotation(ident: str, resource: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": ident,
+        "origin": {"session": "echo:/s"},
+        "resource": resource,
+        "resolved": False,
+        "entries": [{"id": "e1", "text": f"first on {ident}"}],
+        **extra,
+    }
+
+
+def test_an_annotations_attachment_is_its_text_in_attachment_order(tmp_path: Path) -> None:
+    from ahp_host.provider.base import AttachedAnnotations
+
+    (tmp_path / "x.py").write_text("x\n")
+    uri = (tmp_path / "x.py").as_uri()
+    channel = "echo:/s/annotations"
+    raw = {
+        "attachments": [
+            {"type": "simple", "label": "sym", "modelRepresentation": "before"},
+            {"type": "annotations", "label": "Review", "resource": channel},
+            {"type": "simple", "label": "sym", "modelRepresentation": "after"},
+        ]
+    }
+    ranged = _annotation(
+        "a1",
+        uri,
+        range={"start": {"line": 2, "character": 0}, "end": {"line": 4, "character": 7}},
+        entries=[
+            {"id": "e1", "text": "why this?"},
+            {"id": "e2", "text": {"markdown": "**because**\nit is needed"}},
+        ],
+    )
+    whole = _annotation("a2", uri, resolved=True)
+    attached = AttachedAnnotations(
+        resource=channel, label="Review", annotations=(ranged, whole), missing=("a9",)
+    )
+    content = prompt_content("go", raw, tmp_path, (), [attached])
+    path = str((tmp_path / "x.py").resolve())
+    assert content == [
+        {"type": "text", "text": "go"},
+        {"type": "text", "text": "before"},
+        {
+            "type": "text",
+            "text": "[Attached annotations Review:]\n"
+            f"Annotation 1 (id a1): {path}, line 3 column 1 to line 5 column 8, open\n"
+            "- why this?\n"
+            "- **because**\n  it is needed\n\n"
+            f"Annotation 2 (id a2): {path}, whole file, resolved\n"
+            "- first on a2\n\n"
+            "Not found (since removed): a9",
+        },
+        {"type": "text", "text": "after"},
+    ]
+
+
+def test_an_unavailable_or_unresolved_annotations_attachment_says_so(tmp_path: Path) -> None:
+    from ahp_host.provider.base import AttachedAnnotations
+
+    raw = {
+        "attachments": [
+            {"type": "annotations", "label": "Mine", "resource": "echo:/s/annotations"},
+            {"type": "annotations", "label": "Theirs", "resource": "echo:/t/annotations"},
+        ]
+    }
+    unavailable = AttachedAnnotations(
+        resource="echo:/t/annotations", label="Theirs", available=False
+    )
+    content = prompt_content("", raw, tmp_path, (), [unavailable])
+    assert content == [
+        {"type": "text", "text": "[Attached annotations Mine: they were not available]"},
+        {"type": "text", "text": "[Attached annotations Theirs: they were not available]"},
+    ]
+
+
+def test_annotation_text_is_bounded_and_says_what_was_cut() -> None:
+    from ahp_host.provider.annotations import render_annotations
+    from ahp_host.provider.base import AttachedAnnotations
+
+    many = tuple(_annotation(f"a{n}", "file:///x.py") for n in range(1, 6))
+    one = render_annotations(AttachedAnnotations("c", "R", many[:1]), limit=10_000)
+    limit = len(one.split("\n", 1)[1]) * 2 + 10
+    text = render_annotations(AttachedAnnotations("c", "R", many), limit=limit)
+    assert "Annotation 2" in text
+    assert "Annotation 5" not in text
+    assert f"[Text limit of {limit} characters reached:" in text
+    assert "left out" in text

@@ -5,7 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ahp_host.provider.base import AgentSessionContext, UserMessage, steer_takes_message_id
+from ahp_host.provider.base import (
+    AgentSessionContext,
+    AttachedAnnotations,
+    UserMessage,
+    steer_takes_message_id,
+)
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
@@ -40,12 +45,12 @@ class _Steerer:
         self.session: ClaudeSession | None = None
         self.taken: list[bool] = []
 
-    def step(self, text: str, message_id: str | None = None) -> Any:
+    def step(self, message: str | UserMessage, message_id: str | None = None) -> Any:
+        steered = UserMessage(text=message) if isinstance(message, str) else message
+
         async def run(options: ClaudeAgentOptions) -> None:
             assert self.session is not None
-            self.taken.append(
-                await self.session.steer("c", UserMessage(text=text), message_id=message_id)
-            )
+            self.taken.append(await self.session.steer("c", steered, message_id=message_id))
 
         return run
 
@@ -85,6 +90,54 @@ async def test_a_steered_message_joins_the_turn(tmp_path: Path) -> None:
     assert steered[0]["priority"] == "next"
     assert steered[0]["message"]["content"] == "and bananas"
     assert clients[0].options.extra_args == {"replay-user-messages": None}
+
+
+async def test_a_steered_message_keeps_its_attachments(tmp_path: Path) -> None:
+    channel = "echo:/s/annotations"
+    message = UserMessage(
+        text="fix these",
+        raw={
+            "text": "fix these",
+            "attachments": [{"type": "annotations", "label": "Review", "resource": channel}],
+        },
+        attached_annotations=(
+            AttachedAnnotations(
+                resource=channel,
+                label="Review",
+                annotations=(
+                    {
+                        "id": "a1",
+                        "resource": "https://example.com/x.py",
+                        "resolved": False,
+                        "entries": [{"id": "e1", "text": "rename this"}],
+                    },
+                ),
+            ),
+        ),
+    )
+    expected: list[Any] = [
+        {"type": "text", "text": "fix these"},
+        {
+            "type": "text",
+            "text": "[Attached annotations Review:]\n"
+            "Annotation 1 (id a1): https://example.com/x.py, whole file, open\n"
+            "- rename this",
+        },
+    ]
+    steerer = _Steerer()
+    provider, clients = _provider(
+        tmp_path,
+        [steerer.step(message), _result()],
+        [SdkUserMessage(content=expected), _result()],
+    )
+    session = await provider.create_session(_context())
+    steerer.session = session
+    await session.send_user_message(UserMessage(text="go"), RecordingSink())
+
+    assert steerer.taken == [True]
+    steered = clients[0].prompts[-1]
+    assert steered[0]["priority"] == "next"
+    assert steered[0]["message"]["content"] == expected
 
 
 async def test_an_answer_after_the_first_result_stays_in_the_turn(tmp_path: Path) -> None:

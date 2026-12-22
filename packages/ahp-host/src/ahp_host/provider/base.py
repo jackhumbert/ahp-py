@@ -30,6 +30,7 @@ __all__ = [
     "AgentSession",
     "AgentSessionContext",
     "ArchivesSessions",
+    "AttachedAnnotations",
     "AttachedChat",
     "AuthChallenge",
     "BackgroundWork",
@@ -307,6 +308,10 @@ class UserMessage:
     #: transcript is here, bounded by the attachment's `endTurn`, which the
     #: host pins when the client left it out. In attachment order.
     attached_chats: Sequence[AttachedChat] = ()
+    #: The annotations this message attaches (`MessageAnnotationsAttachment`),
+    #: resolved from the annotations channel when the turn starts. In
+    #: attachment order.
+    attached_annotations: Sequence[AttachedAnnotations] = ()
     #: Tools the host offers for this turn only. Set only for a
     #: :class:`ReturnsStructuredOutput` session whose ``offers_host_tools()`` is
     #: True.
@@ -340,6 +345,25 @@ class AttachedChat:
     end_turn: str | None = None
     label: str | None = None
     turns: Sequence[Mapping[str, Any]] = ()
+
+
+@dataclass(frozen=True)
+class AttachedAnnotations:
+    """One `MessageAnnotationsAttachment`, with the annotations it stands for.
+
+    `annotations` are wire `Annotation` mappings in channel order, copied as
+    they were when the turn started: an edit made afterwards does not reach a
+    message already sent. `missing` names requested ids the channel no longer
+    holds. `available` is False when the channel is not one the host may read
+    for this message -- only the annotations channel of the session owning the
+    chat the message was sent to is -- and nothing is supplied then.
+    """
+
+    resource: str
+    label: str | None = None
+    annotations: Sequence[Mapping[str, Any]] = ()
+    missing: Sequence[str] = ()
+    available: bool = True
 
 
 @dataclass(frozen=True)

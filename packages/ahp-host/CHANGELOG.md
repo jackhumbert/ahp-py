@@ -10,6 +10,14 @@ versions each release speaks.
 
 ## [Unreleased]
 
+### Added — annotation attachments reach the provider
+
+- `UserMessage.attached_annotations` (`AttachedAnnotations`): a `MessageAnnotationsAttachment` is
+  resolved when the turn starts, for initial, queued and steered messages. Only the annotations
+  channel of the session owning the chat is read; any other URI is `available=False` with nothing
+  supplied, and the message is not rejected.
+- `ahp_host.provider.annotations.render_annotations`: one plain-text rendering for adapters.
+
 ### Fixed — security: relay eligibility and tool-call `_meta` screening
 
 - `relay_to_client` counts a connection as the session's active client only when its principal

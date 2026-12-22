@@ -511,3 +511,48 @@ def test_a_real_image_is_sent_with_its_sniffed_type(tmp_path: Path, head: bytes,
     )
     (block,) = blocks[1:]
     assert (block["type"], block["mimeType"]) == ("image", mime)
+
+
+@pytest.mark.parametrize("embedded", [True, False])
+def test_attached_annotations_are_context(tmp_path: Path, embedded: bool) -> None:
+    from ahp_host.provider.base import AttachedAnnotations
+
+    (tmp_path / "x.py").write_text("x\n")
+    uri = (tmp_path / "x.py").as_uri()
+    channel = "ahp-session:/1/annotations"
+    annotation = {
+        "id": "a1",
+        "origin": {"session": "ahp-session:/1"},
+        "resource": uri,
+        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 4}},
+        "resolved": True,
+        "entries": [
+            {"id": "e1", "text": "rename this"},
+            {"id": "e2", "text": {"markdown": "done"}},
+        ],
+    }
+    attached = AttachedAnnotations(channel, "Review", (annotation,))
+    message = UserMessage(
+        text="look",
+        raw={"text": "look", "attachments": [{"type": "annotations", "resource": channel}]},
+        attached_annotations=(attached,),
+    )
+    builder = PromptBuilder(Roots.single(tmp_path), RICH if embedded else {})
+    (first, block) = builder.blocks(message)
+    assert first == {"type": "text", "text": "look"}
+    body = (
+        "[Attached annotations Review:]\n"
+        f"Annotation 1 (id a1): {(tmp_path / 'x.py').resolve()}, line 1, columns 1-5, resolved\n"
+        "- rename this\n- done"
+    )
+    if embedded:
+        assert block == {
+            "type": "resource",
+            "resource": {
+                "uri": channel,
+                "mimeType": "text/markdown",
+                "text": f"# Review\n\n{body}",
+            },
+        }
+    else:
+        assert block == {"type": "text", "text": f"Context -- Review ({channel}):\n\n{body}"}

@@ -14,8 +14,9 @@ as a union discriminated by `type`:
 - `chat`: another chat's transcript, which the host resolves
   (`UserMessage.attached_chats`) and Claude gets as text (`transcripts.py`),
   bounded by the attachment's `endTurn`.
-- `annotations`: a reference to host state this adapter cannot resolve yet.
-  It is named in the prompt rather than dropped silently.
+- `annotations`: annotations on the session's annotations channel, which the
+  host resolves (`UserMessage.attached_annotations`) and Claude gets as text
+  (`ahp_host.provider.annotations`), files named by the path Claude can open.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ahp_host.provider.base import AttachedChat
+from ahp_host.provider.annotations import render_annotations
+from ahp_host.provider.base import AttachedAnnotations, AttachedChat
 
 from ahp_host_claude.completions import is_command
 from ahp_host_claude.paths import directory_of
@@ -135,14 +137,36 @@ def _chat(attachment: Mapping[str, Any], resolved: list[AttachedChat]) -> Block:
     return {"type": "text", "text": f"[Attached chat {label}, its transcript:]\n{text}"}
 
 
+def _annotations(
+    attachment: Mapping[str, Any], resolved: list[AttachedAnnotations], roots: Roots
+) -> Block:
+    """An annotations attachment as text: the next resolved one for its channel."""
+    resource = attachment.get("resource")
+    found = next((a for a in resolved if a.resource == resource), None)
+    if found is None:
+        return {
+            "type": "text",
+            "text": f"[Attached annotations {_label(attachment)}: they were not available]",
+        }
+    resolved.remove(found)
+
+    def path_of(uri: str) -> str | None:
+        real = roots.real_path(uri)
+        return str(real) if real is not None else None
+
+    return {"type": "text", "text": render_annotations(found, display=path_of)}
+
+
 def attachment_blocks(
     attachments: Sequence[Any],
     root: Path | Roots,
     attached_chats: Sequence[AttachedChat] = (),
+    attached_annotations: Sequence[AttachedAnnotations] = (),
 ) -> list[Block]:
     """Content blocks for every attachment, in order. Never raises."""
     blocks: list[Block] = []
     resolved = list(attached_chats)
+    annotations = list(attached_annotations)
     for attachment in attachments:
         if not isinstance(attachment, Mapping):
             continue
@@ -161,6 +185,8 @@ def attachment_blocks(
                 blocks.append({"type": "text", "text": f"[Attached {_label(attachment)}]"})
         elif kind == "chat":
             blocks.append(_chat(attachment, resolved))
+        elif kind == "annotations":
+            blocks.append(_annotations(attachment, annotations, as_roots(root)))
         else:
             log.info("attachment type %r is not supported yet", kind)
             blocks.append(
@@ -177,12 +203,13 @@ def prompt_content(
     raw: Mapping[str, Any],
     root: Path | Roots,
     attached_chats: Sequence[AttachedChat] = (),
+    attached_annotations: Sequence[AttachedAnnotations] = (),
 ) -> str | list[Block]:
     """The prompt for Claude: plain text, or content blocks when there are attachments."""
     attachments = raw.get("attachments")
     if not isinstance(attachments, Sequence) or isinstance(attachments, str) or not attachments:
         return text
-    blocks = attachment_blocks(attachments, root, attached_chats)
+    blocks = attachment_blocks(attachments, root, attached_chats, attached_annotations)
     if not blocks:
         return text
     return [{"type": "text", "text": text}, *blocks] if text else blocks

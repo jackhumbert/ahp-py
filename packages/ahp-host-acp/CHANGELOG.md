@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added — annotation attachments
+
+- An `annotations` attachment reaches the agent as an embedded markdown resource, or text without
+  embedded context, instead of being left out.
+
 ### Added — README: how AHP sessions map to ACP session ids
 
 - No code change: when `session/new` is sent, where the mapping is saved, what a failed reopen does,

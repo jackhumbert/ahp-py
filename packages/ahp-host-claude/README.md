@@ -258,7 +258,9 @@ Status: pre-alpha.
   or document block; pasted text is inlined (capped at 200k characters).
   Another chat attached to a message reaches Claude as its transcript, up to
   the turn the attachment names (capped the same, keeping its end).
-  Annotation references are named but not resolved yet.
+  Annotations attached to a message reach Claude as text: the file (as a path
+  Claude can open), its range, whether it is resolved, and every entry, oldest
+  first (capped the same, with a note of what was cut).
 - Sessions that survive a host restart: the Agent SDK's session id is the
   host's resume state.
 - **Automations**: a saved prompt that runs as a new session on a schedule
