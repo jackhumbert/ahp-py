@@ -7,6 +7,16 @@ protocol's own version**, exactly as upstream's clients do. Every release states
 the spec revision it targets.
 
 ## [Unreleased]
+### Added — the `ahp-py/fonts` `InitializeResult._meta` extension
+
+- `ext/fonts.py`: `FONTS_META_KEY` ("ahp-py/fonts"), the `FontDeclaration` shape a host puts
+  in `InitializeResult._meta` so a client can download and register a font for the
+  codepoint ranges it names (constructed scripts, icon fonts), plus the shared, pure
+  helpers both ends use: `declaration`, `check_declaration` (authoring, raises nothing),
+  `fonts_of` (reading, skips junk), `parse_ranges`/`range_of`/`range_covers`, and the
+  recommended size caps. A client applies a declared font only to its declared ranges.
+  `tests/unit/test_fonts_ext.py`.
+
 
 ### Added — a test pinning how a turn with an unparseable `startedAt` ends
 

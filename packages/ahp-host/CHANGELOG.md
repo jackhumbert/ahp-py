@@ -9,6 +9,16 @@ the protocol version — see [`UPSTREAM.md`](UPSTREAM.md) for which protocol
 versions each release speaks.
 
 ## [Unreleased]
+### Added — `[[fonts]]`: a node declares display fonts to its clients
+
+- A node's TOML grows `[[fonts]]` tables (`family`, `uri` under a served root, optional
+  `ranges`, optional `sha256`). The node validates the entry at config load — the file is a
+  font `.otf`/`.ttf`/`.ttc` under a served root, within the size caps — then sizes and hashes
+  the file. `Host(fonts=[...])` publishes the list under
+  `InitializeResult._meta["ahp-py/fonts"]` (`ahp_protocol.ext.fonts` has the wire shape);
+  a stock client ignores the key, a knowing client downloads, registers and applies the font
+  to the declared ranges only. `tests/unit/test_node.py`, `tests/integration/test_fonts_meta.py`.
+
 
 ### Added — annotation attachments reach the provider
 

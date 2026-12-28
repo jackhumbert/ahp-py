@@ -390,6 +390,11 @@ async def run(settings: NodeSettings, info: HostInfo | None = None) -> int:
         # A node is always on and single-user, which is what a schedule needs:
         # `restore()` below starts the scheduler before anyone connects.
         automations=FileAutomationStore(state / "automations"),
+        # Font files from `[[fonts]]`: the node sizes and hashes them at config
+        # load, and the host names them under `InitializeResult._meta` for
+        # clients that render the scripts they are for. An empty list is
+        # indistinguishable from a node without fonts.
+        fonts=[spec.wire() for spec in settings.fonts] or None,
         # No `completion_trigger_characters`, deliberately: a node fronts
         # whatever agents its config names, and only they know what opens
         # their pickers (`/` for slash commands, ...). Left unset, the host

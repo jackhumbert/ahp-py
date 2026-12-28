@@ -604,6 +604,29 @@ inside a root or on the way to one, or the machine has a real top-level folder o
 that name (`/tmp` for a root named `tmp`). That last check is made once at start-up
 and logged as a warning.
 
+**The node can declare display fonts.** A host whose agents write in a script its
+clients have no font for (a constructed language's logograms, an icon set) names
+the file in one or more `[[fonts]]` tables:
+
+```toml
+[[fonts]]
+family = "nasin nanpa"
+uri = "file:///fonts/nasin-nanpa.otf"    # a file under a served root: this is
+ranges = ["U+F1900-U+F19BF"]             # what the client will fetch with resourceRead
+```
+
+The node checks the entry at start-up — a `file://` URI the roots can resolve,
+a font suffix (`.otf`/`.ttf`/`.ttc`, from which the content type comes), the
+size caps of `ahp_protocol.ext.fonts` — and then sizes and hashes the file, so
+each declaration carries `size` and `sha256` a client can cache by. An optional
+`sha256` on the table is checked against the file, and an optional `ranges`
+names the codepoint ranges the font is for (see
+`ahp_protocol.ext.fonts` for the wire shape). The list reaches clients as
+`InitializeResult._meta["ahp-py/fonts"]` — an offer, never an instruction:
+a client that knows the key downloads and registers the font for display and
+applies it only to the declared ranges, so a bad font can never restyle
+ordinary text; a stock client ignores the key.
+
 **`ahp-node` keeps itself running.** `ahp-node supervise` restarts the node,
 and the config's `tunnel` command, whenever they exit; `ahp-node install`
 registers that supervisor as the current user — a Scheduled Task at logon on

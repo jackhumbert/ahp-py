@@ -39,6 +39,7 @@ from ahp_protocol.ext.client_ext import (
 from ahp_protocol.ext.client_ext import prefixes_of as client_ext_prefixes
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
 from ahp_protocol.ext.delegation import ORIGIN_META_KEY, parse_delegation
+from ahp_protocol.ext.fonts import FONTS_META_KEY, check_declaration
 from ahp_protocol.ext.model_responses import (
     CREATE_MODEL_RESPONSE_METHOD,
     MODEL_RESPONSES_META_KEY,
@@ -2334,6 +2335,7 @@ class Host:
         max_content_bytes: int | None = DEFAULT_MAX_STORE_BYTES,
         run_credentials: RunCredentials | None = None,
         multiple_chat_providers: bool = False,
+    fonts: Sequence[Mapping[str, Any]] | None = None,
         search_limits: SearchLimits | None = None,
     ) -> None:
         if policy is None:  # pragma: no cover - defensive; typing already forbids it
@@ -2459,6 +2461,20 @@ class Host:
         # Code trace asks for `file:///` and `file:///.vscode/settings.json`,
         # which is the filesystem root, not anything anybody meant.
         self.default_directory = default_directory
+        #: Font files offered to clients for display
+        #: (`InitializeResult._meta["ahp-py/fonts"]`,
+        #: `ahp_protocol.ext.fonts`). `None` -- the embedder said nothing --
+        #: declares no fonts at all; an empty list means the same thing and is
+        #: normalised to `None` so the key never appears empty.
+        self.fonts: list[dict[str, Any]] | None = (
+            [dict(each) for each in fonts] if fonts is not None else None
+        ) or None
+        if problems := [
+            f"fonts[{index}]: {'; '.join(check_declaration(each))}"
+            for index, each in enumerate(self.fonts or [])
+            if check_declaration(each)
+        ]:
+            raise ValueError("malformed font declaration: " + "; ".join(problems))
         # Advertised only when the provider can actually answer. A trigger
         # character is a promise that typing it produces suggestions; promising
         # one a provider ignores gives the user an empty picker on every
@@ -3615,6 +3631,13 @@ class Host:
         result["_meta"] = {REDACTION_CAPABILITY: {}, AGENT_UPDATES_CAPABILITY: {}}
         if self._sharing is not None:
             result["_meta"][SESSION_SHARING_CAPABILITY] = True
+        if self.fonts:
+            # "ahp-py/fonts" (`ahp_protocol.ext.fonts`): display fonts a client
+            # may download and register for the codepoint ranges they name.
+            # Offer, never requirement: a client applies a declared font only
+            # to those ranges, so an unwanted font can only render what it was
+            # declared for.
+            result["_meta"][FONTS_META_KEY] = list(self.fonts)
         # "A host that supports search includes `search` in the `initialize`
         # result", listing only the kinds it can serve: file targets need a
         # served directory.
