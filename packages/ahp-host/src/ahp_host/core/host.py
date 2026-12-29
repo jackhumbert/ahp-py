@@ -2335,7 +2335,7 @@ class Host:
         max_content_bytes: int | None = DEFAULT_MAX_STORE_BYTES,
         run_credentials: RunCredentials | None = None,
         multiple_chat_providers: bool = False,
-    fonts: Sequence[Mapping[str, Any]] | None = None,
+        fonts: Sequence[Mapping[str, Any]] | None = None,
         search_limits: SearchLimits | None = None,
     ) -> None:
         if policy is None:  # pragma: no cover - defensive; typing already forbids it
