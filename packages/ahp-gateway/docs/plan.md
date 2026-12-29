@@ -277,6 +277,13 @@ merged `agents` is a union, so a provider one node serves and another does not c
 for a session on the wrong node: that node answers `InvalidParams`, which is
 correct, and the gateway does not second-guess it.
 
+**Display fonts are the union.** Each connected node's `ahp-py/fonts` declarations (handshake
+`_meta`) are listed together in inventory order, their file URIs qualified like any other, so one
+node with a font is enough. A client applies the first declaration that covers a codepoint, to all
+text rather than per session, so inventory order is the precedence. The list is sent in the
+handshake's `_meta` and again in the root snapshot's: a `reconnect` result has no `_meta`, and the
+bounce that brings a node back is a `reconnect`.
+
 **Telemetry is the gateway's own.** `InitializeResult.telemetry` is the host's
 alone - the client offers nothing, and agrees to a signal by subscribing to its
 channel - but it names one channel per signal, and nodes may name different

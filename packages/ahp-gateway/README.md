@@ -103,6 +103,14 @@ that node which the surface holds a subscription to, under a prefix it advertise
 anything else is refused with `-32009`. A request in flight fails when the node or the surface drops, and
 after `request_timeout`.
 
+## Display fonts
+
+A node can declare fonts for scripts its clients have no font for (`ahp-host`'s `[[fonts]]`). The gateway
+passes on every connected node's as one list, in `InitializeResult._meta["ahp-py/fonts"]` and in the root
+snapshot's `_meta` (which a `reconnect` returns too, where the handshake's `_meta` does not). Each `uri` is
+the gateway's spelling of the node's file, so a client downloads it with `resourceRead` as from a lone host.
+When two nodes declare fonts for the same codepoints, the node first in the inventory wins.
+
 ## Slow surfaces
 
 Each surface connection queues at most `Gateway(outbox_limit=2048)` frames for its socket. A surface

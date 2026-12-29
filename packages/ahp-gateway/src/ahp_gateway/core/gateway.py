@@ -76,6 +76,7 @@ from ahp_protocol.ext.client_ext import (
     prefixes_of,
 )
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
+from ahp_protocol.ext.fonts import FONTS_META_KEY, fonts_of
 from ahp_protocol.ext.model_responses import CREATE_MODEL_RESPONSE_METHOD
 from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SESSION_SHARING_CAPABILITY
 
@@ -1120,6 +1121,11 @@ class _SurfaceConnection:
             _meta_of(handshake).get(SESSION_SHARING_CAPABILITY) is True for handshake in handshakes
         ):
             agreed.setdefault("_meta", {})[SESSION_SHARING_CAPABILITY] = True
+        # Any node's: each declaration names a file on its own node, so it is
+        # good whatever the others declare.
+        fonts = self._merged_fonts()
+        if fonts:
+            agreed.setdefault("_meta", {})[FONTS_META_KEY] = fonts
         # Likewise per signal: any node that emits one (`core.telemetry`).
         telemetry = advertised([node.telemetry for node in self.nodes.values()])
         if telemetry is not None:
@@ -1170,8 +1176,35 @@ class _SurfaceConnection:
 
     def _subscribe_root(self) -> dict[str, Any]:
         self.subscriptions.add(ROOT_URI)
-        state = {**self.root, "_meta": {NODES_META_KEY: self._nodes_meta()}}
+        meta: dict[str, Any] = {NODES_META_KEY: self._nodes_meta()}
+        fonts = self._merged_fonts()
+        if fonts:
+            # As in the handshake, and here too because a `reconnect` result has no
+            # `_meta`: a node that was down at `initialize` brings its fonts back
+            # with a bounce, and this snapshot is all the surface re-reads.
+            meta[FONTS_META_KEY] = fonts
+        state = {**self.root, "_meta": meta}
         return {"resource": ROOT_URI, "state": state, "fromSeq": self.clock.current}
+
+    def _merged_fonts(self) -> list[dict[str, Any]]:
+        """Every connected node's display fonts, each file spelled as the surface reads it.
+
+        In inventory order, which is the precedence: a client applies the first
+        declaration covering a codepoint. The same font on two nodes (one hash,
+        family and set of ranges) is listed once, from the first.
+        """
+        merged: list[dict[str, Any]] = []
+        seen: set[tuple[Any, ...]] = set()
+        for node_id, node in self.nodes.items():
+            for font in fonts_of(_meta_of(node.link.handshake)):
+                if "sha256" in font:
+                    same = (font["sha256"], font["family"], tuple(font.get("ranges") or ()))
+                    if same in seen:
+                        continue
+                    seen.add(same)
+                uri = self._qualify(font["uri"], node_id, node.path_root, places=node.places)
+                merged.append({**font, "uri": uri})
+        return merged
 
     def _merged_automations(self) -> dict[str, Any] | None:
         """Every node's catalogue as one, or None when no node has one."""
