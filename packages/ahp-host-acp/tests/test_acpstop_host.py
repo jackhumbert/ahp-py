@@ -66,6 +66,8 @@ async def test_by_default_a_client_stop_is_accepted_and_ends_the_turn(tmp_path: 
         assert await wire.until(lambda: state(host, chat).get("activeTurn") is None)
         [turn] = state(host, chat)["turns"]
         assert turn["state"] == "cancelled"
+        # The host applies the stop before its frame reaches the client.
+        assert await wire.until(lambda: "chat/turnCancelled" in _action_types(wire, chat))
         assert _rejections(wire) == []
         types = _action_types(wire, chat)
         assert types.count("chat/turnCancelled") == 1  # the client's own, applied
