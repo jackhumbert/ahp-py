@@ -12,7 +12,6 @@ import contextlib
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
 import pytest
 from ahp_client import AhpClient, RpcError
@@ -20,11 +19,11 @@ from ahp_client.client.events import ActionEvent
 from ahp_host import Host, LoopbackSingleUserPolicy
 from ahp_host.core.resources import ResourceContent, RootedFilesystemResourceProvider
 from ahp_host.core.search import SearchLimits
+from ahp_host.node.roots import NamedRootsResourceProvider, Roots
 from ahp_host.provider.echo import EchoProvider
 from ahp_protocol.reducers import REDUCERS
 
 from ahp_gateway.core.search import advertised_targets
-from ahp_gateway.core.uris import qualify_file_uris
 from ahp_gateway.registry import NodeRecord
 from tests.fleet import DEV, Fleet, everyone_is_a_dev
 from tests.flowfleet import eventually
@@ -46,14 +45,23 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-class _Gated(RootedFilesystemResourceProvider):
-    """Reads wait for the test, so a search on this node stays `running`."""
+class _Gated:
+    """Reads wait for the test, so a search on this node stays `running`.
+
+    Wraps the provider: a subclass would not get the Windows jail on Windows.
+    """
 
     gate: asyncio.Event
 
+    def __init__(self, root: Path) -> None:
+        self._files = RootedFilesystemResourceProvider(root)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._files, name)
+
     async def read(self, uri: str) -> ResourceContent:
         await self.gate.wait()
-        return await super().read(uri)
+        return await self._files.read(uri)
 
 
 def _host(root: Path | None, *, limits: SearchLimits | None = None, resources: Any = None) -> Host:
@@ -306,32 +314,20 @@ async def test_file_names_search_a_node_by_its_own_roots(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("flat", [False, True])
 async def test_flat_places_on_and_off(tmp_path: Path, flat: bool) -> None:
-    fleet, a, b = _two(tmp_path, flat_places=flat)
+    a, b = _tree(tmp_path)
+    if flat:
+        # `ahp-file:///<node>: <root>/...`: flat is for nodes that serve named roots.
+        hosts = {
+            node_id: _host(None, resources=NamedRootsResourceProvider(Roots.named({"proj": path})))
+            for node_id, path in (("node-a", a), ("node-b", b))
+        }
+        roots = ["ahp-file:///node-a:%20proj", "ahp-file:///node-b:%20proj"]
+    else:
+        hosts = {"node-a": _host(a), "node-b": _host(b)}
+        roots = ["ahp-file:///node-a", "ahp-file:///node-b"]
+    expected = [f"{roots[0]}/src/x.txt"] * 2 + [f"{roots[1]}/y.txt"] * 2
+    fleet = _fleet(hosts, flat_places=flat)
     try:
-        if flat:
-            # `ahp-file:///<node>: <root>/...`, the spelling the gateway itself lists.
-            roots = [
-                str(qualify_file_uris(path.resolve().as_uri(), node_id, None, flat=True))
-                for path, node_id in ((a, "node-a"), (b, "node-b"))
-            ]
-            expected = sorted(
-                str(qualify_file_uris(path.resolve().as_uri(), node_id, None, flat=True))
-                for path, node_id in (
-                    (a / "src" / "x.txt", "node-a"),
-                    (a / "src" / "x.txt", "node-a"),
-                    (b / "y.txt", "node-b"),
-                    (b / "y.txt", "node-b"),
-                )
-            )
-            assert all(": " in unquote(uri) for uri in expected)
-        else:
-            roots = ["ahp-file:///node-a", "ahp-file:///node-b"]
-            expected = [
-                "ahp-file:///node-a/src/x.txt",
-                "ahp-file:///node-a/src/x.txt",
-                "ahp-file:///node-b/y.txt",
-                "ahp-file:///node-b/y.txt",
-            ]
         async with watching(fleet, "ahp-search:/s1", _query("parse", _files(*roots))) as watch:
             await watch.finished()
             assert watch.resources == expected

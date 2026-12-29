@@ -7,6 +7,8 @@ ahp-host's own tests do), reached through the gateway by a raw AHP client.
 from __future__ import annotations
 
 import asyncio
+import shutil
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,11 @@ import pytest
 from ahp_client import AhpClient, RpcError
 from ahp_client.client import ActionEvent, Subscription
 from ahp_host import Host, LoopbackSingleUserPolicy
-from ahp_host.core.resources import RootedFilesystemResourceProvider
+from ahp_host.core.resources import (
+    RootedFilesystemResourceProvider,
+    native_path_from_file_uri,
+)
+from ahp_host.core.resources_windows import WindowsRootedFilesystemResourceProvider
 from ahp_host.core.terminals import OutputSink, TerminalRequest
 from ahp_host.core.watches import PollingResourceWatcher
 from ahp_host.provider.echo import EchoProvider
@@ -62,11 +68,40 @@ class _Backend:
             await result
 
 
+class _PlainWrites(WindowsRootedFilesystemResourceProvider):
+    """The read-only Windows jail with plain writes added: these tests are about routing."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.writable = True
+
+    async def write(self, uri: str, data: bytes, **_: Any) -> None:
+        native_path_from_file_uri(uri).write_bytes(data)
+
+    async def mkdir(self, uri: str) -> None:
+        native_path_from_file_uri(uri).mkdir()
+
+    async def delete(self, uri: str, **_: Any) -> None:
+        native_path_from_file_uri(uri).unlink()
+
+    async def move(self, source: str, destination: str, **_: Any) -> None:
+        native_path_from_file_uri(source).rename(native_path_from_file_uri(destination))
+
+    async def copy(self, source: str, destination: str, **_: Any) -> None:
+        shutil.copyfile(native_path_from_file_uri(source), native_path_from_file_uri(destination))
+
+
+def _resources(root: Path) -> Any:
+    if sys.platform == "win32":
+        return _PlainWrites(root)
+    return RootedFilesystemResourceProvider(root, writable=True)
+
+
 def _host(root: Path, backend: _Backend) -> Host:
     return Host(
         EchoProvider(provider_id="claude"),
         LoopbackSingleUserPolicy(),
-        resources=RootedFilesystemResourceProvider(root, writable=True),
+        resources=_resources(root),
         default_directory=root.resolve().as_uri(),
         terminals=backend,
         watcher=PollingResourceWatcher(interval=0.05),
