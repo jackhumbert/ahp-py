@@ -1192,17 +1192,27 @@ class _SurfaceConnection:
         In inventory order, which is the precedence: a client applies the first
         declaration covering a codepoint. The same font on two nodes (one hash,
         family and set of ranges) is listed once, from the first.
+
+        Only a `file:///` URI is taken: it is the one spelling that is rewritten to
+        name this node, so any other could point the surface at another node's file
+        or off the fleet. One that cannot be rewritten costs that font, not the
+        handshake.
         """
         merged: list[dict[str, Any]] = []
         seen: set[tuple[Any, ...]] = set()
         for node_id, node in self.nodes.items():
             for font in fonts_of(_meta_of(node.link.handshake)):
+                if not font["uri"].startswith("file:///"):
+                    continue
+                try:
+                    uri = self._qualify(font["uri"], node_id, node.path_root, places=node.places)
+                except UnicodeError:  # a lone surrogate, which JSON can carry
+                    continue
                 if "sha256" in font:
                     same = (font["sha256"], font["family"], tuple(font.get("ranges") or ()))
                     if same in seen:
                         continue
                     seen.add(same)
-                uri = self._qualify(font["uri"], node_id, node.path_root, places=node.places)
                 merged.append({**font, "uri": uri})
         return merged
 

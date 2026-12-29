@@ -11,7 +11,8 @@ Every release states the protocol versions it speaks.
 - The fonts any connected node declares reach the surface in `InitializeResult._meta["ahp-py/fonts"]`,
   each `uri` rewritten like any other file URI of its node, so the surface's `resourceRead` goes to the
   node holding the file. Inventory order decides which font wins a codepoint two nodes claim; a font
-  two nodes both declare is listed once, and a malformed declaration is dropped.
+  two nodes both declare is listed once. A malformed declaration is dropped, and so is one whose `uri`
+  is not a `file:///` one: a node can only offer a file of its own.
 - The same list is in the root snapshot's `_meta`, because a `reconnect` result has no `_meta` of its own:
   a surface learns there of a node that was down when it initialized. `tests/test_fonts.py`.
 

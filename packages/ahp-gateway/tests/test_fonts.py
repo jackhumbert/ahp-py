@@ -157,15 +157,44 @@ async def test_the_same_font_on_two_nodes_is_listed_once(tmp_path: Path) -> None
         await fleet.aclose()
 
 
-async def test_a_malformed_declaration_is_dropped(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"uri": 7},
+        # JSON can carry a lone surrogate; a URI cannot be built from one.
+        {"uri": "file:///\ud800.otf"},
+        # Another node's file, under this node's font.
+        {"uri": "ahp-file:///node-b/fonts/Beta.otf"},
+        {"uri": "https://example.com/x.otf"},
+    ],
+)
+async def test_a_declaration_that_is_not_a_file_of_the_node_is_dropped(
+    tmp_path: Path, change: dict[str, Any]
+) -> None:
     node = _node(tmp_path / "a", "alpha", {"Alpha": ALPHA})
     assert node.fonts is not None
     # Past the host's own check, as another implementation's might be.
-    node.fonts.insert(0, {"family": "Broken", "uri": 7})
-    fleet = _fleet({"node-a": node})
+    node.fonts.insert(0, {**node.fonts[0], "family": "Broken", **change})
+    fleet = _fleet({"node-a": node, "node-b": _node(tmp_path / "b", "beta", {"Beta": BETA})})
     try:
         raw, init = await _connect(fleet)
-        assert [font["family"] for font in init["_meta"][FONTS_META_KEY]] == ["Alpha"]
+        fonts = init["_meta"][FONTS_META_KEY]
+        assert [font["family"] for font in fonts] == ["Alpha", "Beta"]
+        assert _root_fonts(init) == fonts
+        await raw.shutdown()
+    finally:
+        await fleet.aclose()
+
+
+@pytest.mark.parametrize("flat_places", [False, True])
+async def test_a_node_without_a_root_and_a_spaced_path(tmp_path: Path, flat_places: bool) -> None:
+    node = _node(tmp_path / "a b", "alpha", {"Al pha": ALPHA})
+    node.default_directory = None
+    fleet = _fleet({"node-a": node}, flat_places=flat_places)
+    try:
+        raw, init = await _connect(fleet)
+        (font,) = init["_meta"][FONTS_META_KEY]
+        assert await _read(raw, font["uri"]) == ALPHA
         await raw.shutdown()
     finally:
         await fleet.aclose()
