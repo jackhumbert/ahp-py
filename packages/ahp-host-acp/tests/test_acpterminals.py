@@ -220,7 +220,7 @@ async def test_a_terminal_first_referenced_after_release_is_still_shown(tmp_path
     session = await _session(tmp_path, publisher)
     sink = RecordingSink()
     steps: list[dict[str, Any]] = [
-        {"create": _python("print('x')")},
+        {"create": _python("import sys; sys.stdout.buffer.write(b'x\\n')")},
         {"wait": True},
         {"release": True},
         {"update": _call("completed")},

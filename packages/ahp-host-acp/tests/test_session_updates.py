@@ -506,7 +506,8 @@ async def test_configured_mcp_servers_are_given_to_the_agent(
 ) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    executable = bin_dir / "mcp-server-tool"
+    # Windows finds only names with an extension it runs.
+    executable = bin_dir / ("mcp-server-tool.exe" if os.name == "nt" else "mcp-server-tool")
     executable.write_text("#!/bin/sh\n")
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
