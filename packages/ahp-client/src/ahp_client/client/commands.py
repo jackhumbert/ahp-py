@@ -26,6 +26,7 @@ from types import EllipsisType
 from typing import Any, Final
 
 from ahp_protocol.channels import AUTOMATIONS_URI, ROOT_URI
+from ahp_protocol.ext.quota import QUOTA_LIST_METHOD, QUOTA_READ_METHOD
 from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SHARE_SESSION_METHOD
 from ahp_protocol.types import JsonObject
 
@@ -135,6 +136,20 @@ class CommandsMixin:
     async def _scoped(self, method: str, channel: str, params: Mapping[str, Any]) -> JsonObject:
         result = await self.request(method, {**_omit_none(params), "channel": channel})
         return result if isinstance(result, dict) else {}
+
+    async def list_quota_sources(self) -> JsonObject:
+        """List account quota sources available to this connection."""
+        result = await self.request(QUOTA_LIST_METHOD, {})
+        if not isinstance(result, dict):
+            raise AhpClientError("Invalid quota source response")
+        return result
+
+    async def read_quota(self, source: str) -> JsonObject:
+        """Read a source's last-observed account quota snapshot."""
+        result = await self.request(QUOTA_READ_METHOD, {"source": source})
+        if not isinstance(result, dict):
+            raise AhpClientError("Invalid quota response")
+        return result
 
     # ── sessions ─────────────────────────────────────────────────────────────
 

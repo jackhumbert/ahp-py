@@ -17,6 +17,10 @@ protocol for synchronized multi-client state over AI agent sessions.
 > turn runs against the sibling Python host. Distributed from this repository —
 > deliberately not on PyPI — and the API is not stable.
 
+`AhpClient.list_quota_sources()` and `AhpClient.read_quota(source)` use the
+optional account quota extension when the host authorizes it. IDs from a
+gateway are connection-scoped; see [the host contract](../ahp-host/README.md#account-quota).
+
 ## Install
 
 From GitHub, protocol package first — its `~=` pin resolves against what is

@@ -146,6 +146,15 @@ class AcpClient:
     async def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
         await self.connection.notify(method, dict(params or {}))
 
+    async def quota_status(self, *, timeout: float | None = None) -> dict[str, Any]:
+        """Read ACP's unstable, connection-scoped quota snapshot."""
+        if not isinstance(self.agent_capabilities.get("quota"), Mapping):
+            raise UnsupportedError("quota/status", "quota")
+        result = await self.request("quota/status", {}, timeout=timeout)
+        if not isinstance(result, dict) or not isinstance(result.get("pools"), list):
+            raise AcpError(message="the agent returned an invalid quota snapshot")
+        return result
+
     # -- initialize ------------------------------------------------------------
 
     async def initialize(self, *, timeout: float | None = None) -> dict[str, Any]:

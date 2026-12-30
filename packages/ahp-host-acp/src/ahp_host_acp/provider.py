@@ -114,6 +114,7 @@ from ahp_host.provider.base import (
     UserMessage,
 )
 from ahp_host.provider.policy import ToolPolicy
+from ahp_host.provider.quota import QuotaSource
 from ahp_host.provider.spawn import child_env
 
 from ahp_host_acp import client_methods, client_tools, elicitation, permissions, prompts
@@ -134,6 +135,7 @@ from ahp_host_acp.meta import (
 )
 from ahp_host_acp.options import AgentOptions, coerce, same
 from ahp_host_acp.paths import directory_of
+from ahp_host_acp.quota import AgyQuotaSource, HttpQuotaSource
 from ahp_host_acp.roots import Roots, as_roots
 from ahp_host_acp.shown import show_block
 from ahp_host_acp.side_chat import SideChatMode, SideChatOrigin, SideChatSeed, render_preamble
@@ -307,6 +309,8 @@ class AgentSpec:
     #: Its own `_meta` is screened like the rest: dropped unless `forward_agent_meta` is on.
     #: Empty (the default): none.
     forward_update_prefixes: tuple[str, ...] = ()
+    #: Optional account quota reader: ACP, Ollama, Copilot, or Antigravity.
+    quota_source: str | None = None
 
 
 def launch_argv(spec: AgentSpec, cwd: Path) -> tuple[str, ...]:
@@ -2264,10 +2268,64 @@ class AcpProvider:
         self._sessions: weakref.WeakSet[AcpSession] = weakref.WeakSet()
         self._refresh_lock = asyncio.Lock()
         self._refreshed: float | None = None
+        if spec.quota_source == "acp":
+            self.quota_source: QuotaSource | None = self
+        elif spec.quota_source in ("ollama", "copilot", "agy"):
+            env = (
+                {**os.environ, **spec.env}
+                if spec.env_allow is None
+                else child_env(spec.env_allow, spec.env)
+            )
+            if spec.quota_source == "agy":
+                if spec.launcher:
+                    raise ValueError("agy quota requires a local agent, without a launcher")
+                self.quota_source = AgyQuotaSource(spec.command[0], self.roots.primary, env)
+            else:
+                self.quota_source = HttpQuotaSource(spec.quota_source, env)
+        else:
+            self.quota_source = None
 
     @property
     def agent(self) -> AgentInfo:
         return self._info
+
+    async def read_quota(self) -> Mapping[str, Any]:
+        """Ask the ACP agent for account quota without opening a session."""
+        spec, cwd = self.spec, self.roots.primary
+        env = dict(spec.env) if spec.env_allow is None else child_env(spec.env_allow, spec.env)
+
+        async def connect(
+            on_notification: NotificationHandler, on_request: RequestHandler
+        ) -> AcpConnection:
+            return await self._connect(
+                launch_argv(spec, cwd),
+                cwd=cwd,
+                env=env,
+                inherit_env=spec.env_allow is None,
+                on_notification=on_notification,
+                on_request=on_request,
+            )
+
+        async def ignore(update: SessionUpdate) -> None:
+            return None
+
+        async def refuse(params: Mapping[str, Any]) -> dict[str, Any]:
+            return {"outcome": "cancelled"}
+
+        agent = AcpClient(
+            connection_factory=connect,
+            client_info={"name": "ahp-host-acp", "version": _version()},
+            on_update=ignore,
+            on_permission=refuse,
+            protocol_version=PROTOCOL_VERSION,
+        )
+        try:
+            async with asyncio.timeout(30):
+                await agent.connect()
+                await agent.initialize()
+                return await agent.quota_status()
+        finally:
+            await agent.aclose()
 
     async def refresh_options(self) -> None:
         """Ask the agent what a session can be configured with, now.

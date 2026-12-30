@@ -18,6 +18,10 @@ wheel**.
 > Distributed from this repository — deliberately not on PyPI — and the API is
 > not stable.
 
+`ahp_protocol.ext.quota` defines the account-quota extension names, validates
+ACP-shaped pools and meters, and contains a VS Code projection helper. The host
+does not publish the projection into shared turn state.
+
 ## What this is for
 
 This package is not a host and not a client. It is the layer both of them stand

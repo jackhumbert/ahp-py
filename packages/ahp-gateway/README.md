@@ -31,6 +31,13 @@ diff content route back to the machine they live on.
 [`docs/plan.md`](docs/plan.md) is the design; §9 records what is built and
 what is not.
 
+Account quota sources from admitted nodes stay separate even if their local
+IDs match. The gateway issues connection-scoped opaque IDs and forwards reads
+to the originating node, which independently authorizes them. Each source's
+`_meta["ahp-gateway/node"]` is its node's id in the root state's
+`_meta["ahp-gateway/nodes"]`, since nodes often share a label. A partial list
+is marked `incomplete`; see [the host contract](../ahp-host/README.md#account-quota).
+
 ## Refusing client-local folders
 
 By default a new session whose folder is a `file:` URI naming no connected node

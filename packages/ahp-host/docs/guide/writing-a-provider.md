@@ -925,6 +925,31 @@ command is accepted (a `toolMode` of `required` you cannot enforce, a missing cr
 `async def validate_model_response(self, request)` and raise `ahp_protocol.errors.AhpError`.
 A provider without `RunsModelResponses` never advertises `x-modelResponses`: the host strips it.
 
+## Account quota
+
+A provider that can say how much of its account is left sets `quota_source` to an object with
+`async read_quota()`. The host lists it under the provider's id, asks the policy who may read it,
+and caches what it returns for up to a minute:
+
+```python
+from ahp_host.provider import EchoProvider
+
+
+class Plan:
+    async def read_quota(self) -> dict[str, object]:
+        meter = {"meterId": "weekly", "window": "P7D", "usedPercent": 25}
+        return {"pools": [{"poolId": "plan", "meters": [meter]}]}
+
+
+class Metered(EchoProvider):
+    quota_source = Plan()
+```
+
+Leave out what you do not know, and raise when you cannot read it: the client gets a generic error
+(the host logs only the exception's type), never a zero. A failure is not cached, so a source that
+calls a rate-limited service must space out its own retries. The wire shape and the policy hook are
+in the [README](../../README.md#account-quota).
+
 ## What the host does not do for you
 
 - **It does not call a model.** There is no model in this library. `AgentInfo.models`

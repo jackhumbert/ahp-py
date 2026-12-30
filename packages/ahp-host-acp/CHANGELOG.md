@@ -24,6 +24,11 @@
   `terminal/release` still shows it. A queue that overflows writes a line saying output was skipped.
   A publishing failure is logged and never reaches the agent.
 
+### Added — account quota sources
+
+- Opt in to ACP quota probing, Ollama Cloud balances, the undocumented Copilot quota endpoint,
+  or a local Antigravity CLI's JSON usage command. Reads do not create a chat or model turn.
+
 ### Added — annotation attachments
 
 - An `annotations` attachment reaches the agent as an embedded markdown resource, or text without

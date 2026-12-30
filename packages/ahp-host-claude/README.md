@@ -11,6 +11,18 @@ can then start and follow Claude sessions here.
 
 Status: pre-alpha.
 
+## Account quota
+
+Set `quota_source = true` on the Claude agent to expose account limits observed
+in local Claude SDK rate-limit events, separately from turn token usage. This
+is passive: it reports an error until a local session has emitted an event,
+does not query `/usage`, and each window has its own
+`_meta["ahp-py/observedAt"]`. Windows can therefore have different ages;
+`receivedAt` is the host read time, not the event time. The 60-second host
+cache can delay a newer event. Only enable this for sessions using the same
+Claude account, and restart the host if that account changes.
+See [the host's quota contract](../ahp-host/README.md#account-quota).
+
 ## What a client sees
 
 - Streaming text and reasoning, token usage, and tool calls as rows that say
@@ -343,6 +355,7 @@ error, so a typo cannot silently fall back to a default.
 | `chat_tools` / `--chat-tools A,B` | The web tools a session with no folder may use. Default `WebSearch` and `WebFetch`; may only narrow that list (empty leaves none). For a host whose sessions cannot reach the internet, `["WebSearch"]`. |
 | `env_allow` | Host variables (names or globs) Claude Code may see; default all. The SDK always starts Claude Code with the host's whole environment plus its own overrides, so a variable cannot be removed: each one not allowed is set to the empty string instead. Include what Claude Code needs to authenticate and run, e.g. `HOME` and `PATH`; on Windows also `SYSTEMROOT`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and `COMSPEC`, without which processes fail to start or find their profile. `CLAUDECODE` is never passed (the SDK drops it). Launching the SDK in a container is out of scope. |
 | `usage_per_message` | Also report each model request's usage as it arrives (default off: one report per turn, at its end). Each is marked request-scoped (the `ahp-py/usage` scope key in `_meta`), its input is that request's whole prompt, and the turn report is unchanged. It lets a reader, such as ahp-host-flow's live budget stop, act within one model request instead of one turn. |
+| `quota_source` | `true` exposes the account limits seen in rate-limit events ([Account quota](#account-quota)). Default `false`. |
 | `provider_id` / `--provider-id` | The agent's id (default `claude`). Machines behind one gateway share it: the gateway merges them into one agent and the folder picks the machine. |
 
 ### Host policy

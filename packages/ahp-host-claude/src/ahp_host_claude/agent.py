@@ -61,6 +61,7 @@ AGENT_OPTIONS = frozenset(
         "env_allow",
         "policy",
         "usage_per_message",
+        "quota_source",
     }
 )
 
@@ -82,6 +83,7 @@ class AgentOptions:
     policy: ToolPolicy | None
     #: Report each model request's usage as it arrives, not only the turn's.
     usage_per_message: bool
+    quota_source: bool
 
 
 def parse_agent_options(options: Mapping[str, Any]) -> AgentOptions:
@@ -116,6 +118,9 @@ def parse_agent_options(options: Mapping[str, Any]) -> AgentOptions:
     usage_per_message = options.get("usage_per_message", False)
     if not isinstance(usage_per_message, bool):
         raise ValueError("claude agent: usage_per_message must be true or false")
+    quota_source = options.get("quota_source", False)
+    if not isinstance(quota_source, bool):
+        raise ValueError("claude agent: quota_source must be true or false")
     policy = options.get("policy")
     if policy is not None:
         if not isinstance(policy, Mapping):
@@ -133,6 +138,7 @@ def parse_agent_options(options: Mapping[str, Any]) -> AgentOptions:
         env_allow=tuple(env_allow) if env_allow is not None else None,
         policy=policy,
         usage_per_message=usage_per_message,
+        quota_source=quota_source,
     )
 
 
@@ -163,6 +169,7 @@ async def create(options: Mapping[str, Any], node: NodeContext) -> ClaudeProvide
         env_allow=opts.env_allow,
         policy=opts.policy,
         usage_per_message=opts.usage_per_message,
+        quota_source=opts.quota_source,
         commands=found.commands,
         # Start-up could not say: try again until it can.
         rediscover=not found.models,
@@ -243,6 +250,7 @@ def from_config(
         env_allow=opts.env_allow,
         policy=opts.policy,
         usage_per_message=opts.usage_per_message,
+        quota_source=opts.quota_source,
         commands=(),
         rediscover=True,
         lazy_discovery=True,

@@ -78,6 +78,12 @@ from ahp_protocol.ext.client_ext import (
 from ahp_protocol.ext.client_meta import AUTONOMOUS_AUTOMATIONS_META_KEY
 from ahp_protocol.ext.fonts import FONTS_META_KEY, fonts_of
 from ahp_protocol.ext.model_responses import CREATE_MODEL_RESPONSE_METHOD
+from ahp_protocol.ext.quota import (
+    QUOTA_CAPABILITY,
+    QUOTA_LIST_METHOD,
+    QUOTA_READ_METHOD,
+)
+from ahp_protocol.ext.quota import source_id as quota_source_id
 from ahp_protocol.ext.sharing import SESSION_GRANTS_METHOD, SESSION_SHARING_CAPABILITY
 
 import ahp_gateway
@@ -116,6 +122,10 @@ __all__ = ["Authenticator", "Gateway", "GatewayInfo"]
 #: `RootState._meta` key listing the machines behind the gateway (namespaced, as
 #: the spec asks of `_meta` keys; clients that do not know it ignore it).
 NODES_META_KEY = "ahp-gateway/nodes"
+
+#: A quota source's `_meta` key naming its node, by its id in `NODES_META_KEY`: nodes
+#: sharing a provider id would otherwise list sources nobody can tell apart.
+NODE_META_KEY = "ahp-gateway/node"
 
 
 def jittered(delay: float, jitter: float, draw: Callable[[], float] = random.random) -> float:
@@ -353,6 +363,8 @@ class _SurfaceConnection:
         self.initialized = False
         self.closing = False
         self.nodes: dict[str, _Node] = {}
+        self._quota_routes: dict[str, tuple[str, str]] = {}
+        self._quota_ids: dict[tuple[str, str], str] = {}
         #: Set by the handshake: who this connection is, and what it may use.
         self.principal: Principal | None = None
         #: Resolved once per connection, after authentication (a callable
@@ -572,6 +584,18 @@ class _SurfaceConnection:
             return await self._reconnect(params, after)
         if not self.initialized:
             raise invalid_params("initialize must be the first request")
+        if method == QUOTA_LIST_METHOD:
+            return await self._list_quota_sources()
+        if method == QUOTA_READ_METHOD:
+            source = quota_source_id(params)
+            route = self._quota_routes.get(source)
+            if route is None:
+                raise AhpError(_NOT_FOUND, "Quota source not found")
+            route_node_id, local_source = route
+            result = await self._call(route_node_id, method, {"source": local_source})
+            if not isinstance(result, Mapping):
+                raise internal_error("Invalid quota response from host")
+            return {**result, "source": source}
         if method == "createSearch":
             # 1.2.0 (unreleased): the gateway's own channel, split over the nodes.
             # Never routed to one: a lone node's search would cover sessions and
@@ -650,6 +674,41 @@ class _SurfaceConnection:
         if method == "moveChat":
             self._check_move(node_id, params)
         return await self._call(node_id, method, params)
+
+    async def _list_quota_sources(self) -> dict[str, Any]:
+        capable = [
+            node_id
+            for node_id, node in self.nodes.items()
+            if isinstance(_meta_of(node.link.handshake).get(QUOTA_CAPABILITY), Mapping)
+        ]
+        if not capable:
+            raise AhpError(-32601, f"Method not found: {QUOTA_LIST_METHOD}")
+        answers = await asyncio.gather(
+            *(self._call(node_id, QUOTA_LIST_METHOD, {}) for node_id in capable),
+            return_exceptions=True,
+        )
+        sources: list[dict[str, Any]] = []
+        failures = 0
+        for node_id, answer in zip(capable, answers, strict=True):
+            if not isinstance(answer, Mapping) or not isinstance(answer.get("sources"), list):
+                failures += 1
+                continue
+            for item in answer["sources"]:
+                if not isinstance(item, Mapping) or not isinstance(item.get("id"), str):
+                    failures += 1
+                    continue
+                key = (node_id, item["id"])
+                source = self._quota_ids.get(key)
+                if source is None:
+                    source = uuid.uuid4().hex
+                    self._quota_ids[key] = source
+                    self._quota_routes[source] = key
+                meta = {**_meta_of(item), NODE_META_KEY: node_id}
+                sources.append({**item, "id": source, "_meta": meta})
+        result: dict[str, Any] = {"sources": sources}
+        if failures:
+            result["incomplete"] = True
+        return result
 
     def _node_for_validation(self, params: Mapping[str, Any]) -> str:
         if "automation" in params:
@@ -1126,6 +1185,8 @@ class _SurfaceConnection:
         fonts = self._merged_fonts()
         if fonts:
             agreed.setdefault("_meta", {})[FONTS_META_KEY] = fonts
+        if any(isinstance(_meta_of(h).get(QUOTA_CAPABILITY), Mapping) for h in handshakes):
+            agreed.setdefault("_meta", {})[QUOTA_CAPABILITY] = {}
         # Likewise per signal: any node that emits one (`core.telemetry`).
         telemetry = advertised([node.telemetry for node in self.nodes.values()])
         if telemetry is not None:

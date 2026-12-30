@@ -48,6 +48,14 @@ from ahp_protocol.ext.model_responses import (
     validate_create_params,
 )
 from ahp_protocol.ext.operation import operation_params
+from ahp_protocol.ext.quota import (
+    QUOTA_CAPABILITY,
+    QUOTA_LIST_METHOD,
+    QUOTA_READ_METHOD,
+)
+from ahp_protocol.ext.quota import (
+    source_id as quota_source_id,
+)
 from ahp_protocol.ext.redaction import (
     REDACTABLE_PART_KINDS,
     REDACTION_CAPABILITY,
@@ -146,6 +154,7 @@ from ahp_host.core.plugin_copies import (
 )
 from ahp_host.core.policies import Grantee, SharingPolicy
 from ahp_host.core.policy import PRINCIPAL_METADATA_KEY, Policy, TracksChannels
+from ahp_host.core.quota import Quotas
 from ahp_host.core.redaction import AUDIT_KIND, RedactionError, extensions_of, redacts_live
 from ahp_host.core.resources import (
     NullResourceProvider,
@@ -246,6 +255,7 @@ from ahp_host.provider.base import (
     UserMessage,
     steer_takes_message_id,
 )
+from ahp_host.provider.quota import QuotaSource
 
 __all__ = ["Host", "HostInfo"]
 
@@ -2337,6 +2347,7 @@ class Host:
         multiple_chat_providers: bool = False,
         fonts: Sequence[Mapping[str, Any]] | None = None,
         search_limits: SearchLimits | None = None,
+        quota_sources: Mapping[str, QuotaSource] | None = None,
     ) -> None:
         if policy is None:  # pragma: no cover - defensive; typing already forbids it
             raise ValueError("a Policy is required; there is no default")
@@ -2358,6 +2369,16 @@ class Host:
         #: no longer serves (an id renamed since it was stored).
         self.provider: AgentProvider = providers[0]
         self.policy = policy
+        quota_map = dict(quota_sources or {})
+        for provider_id, each in self.providers.items():
+            quota_source = getattr(each, "quota_source", None)
+            if quota_source is not None:
+                if provider_id in quota_map:
+                    raise ValueError(f"two quota sources share the id {provider_id!r}")
+                quota_map[provider_id] = quota_source
+        if any(not isinstance(key, str) or not key for key in quota_map):
+            raise ValueError("quota source ids must be non-empty strings")
+        self._quotas = Quotas(quota_map)
         # A policy that shares sessions says when a grant changes, so the host
         # can re-persist the session and drop subscriptions the change ends.
         listen = getattr(policy, "add_grants_listener", None)
@@ -3531,7 +3552,30 @@ class Host:
             return self._share_session(connection, params)
         if method == SESSION_GRANTS_METHOD and self._sharing is not None:
             return self._session_grants(connection, params)
+        if method == QUOTA_LIST_METHOD and self._quotas.sources:
+            return {
+                "sources": [
+                    {"id": source, "label": source}
+                    for source in self._quotas.sources
+                    if self._may_read_quota(connection, source)
+                ]
+            }
+        if method == QUOTA_READ_METHOD and self._quotas.sources:
+            source = quota_source_id(params)
+            if source not in self._quotas.sources or not self._may_read_quota(connection, source):
+                raise errors.AhpError(AHP_ERROR_CODES["NotFound"], "Quota source not found")
+            return await self._quotas.read(source)
         raise errors.method_not_found(method)
+
+    def _may_read_quota(self, connection: Connection, source: str) -> bool:
+        hook = getattr(self.policy, "may_read_quota", None)
+        if not callable(hook):
+            return False
+        try:
+            return hook(connection.info, source) is True
+        except Exception:
+            _log.warning("policy.may_read_quota failed; refusing")
+            return False
 
     async def _handle_notification(
         self, connection: Connection, message: Mapping[str, Any]
@@ -3629,6 +3673,8 @@ class Host:
         # `InitializeResult._meta` is the schema's slot for namespaced host
         # capabilities; a stock client ignores keys it does not know.
         result["_meta"] = {REDACTION_CAPABILITY: {}, AGENT_UPDATES_CAPABILITY: {}}
+        if any(self._may_read_quota(connection, source) for source in self._quotas.sources):
+            result["_meta"][QUOTA_CAPABILITY] = {}
         if self._sharing is not None:
             result["_meta"][SESSION_SHARING_CAPABILITY] = True
         if self.fonts:

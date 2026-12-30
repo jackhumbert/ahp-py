@@ -22,6 +22,29 @@ Microsoft's protocol for synchronized multi-client state over AI agent sessions.
 > [`docs/roadmap.md`](https://github.com/jackhumbert/ahp-py/blob/main/packages/ahp-host/docs/roadmap.md) scopes everything that remains;
 > [`docs/decisions/`](https://github.com/jackhumbert/ahp-py/tree/main/packages/ahp-host/docs/decisions) records the decisions taken.
 
+## Account quota
+
+Account quota is an opt-in `ahp-py/quota` extension, not turn token usage.
+An embedder can pass `quota_sources={id: source}` to `Host`, where a source
+implements `async read_quota()` and returns an ACP-shaped `{"pools": [...]}`.
+Providers can also expose a `quota_source`. The host advertises the capability
+in `initialize._meta` only when the connection can read at least one source.
+
+The optional policy hook `may_read_quota(info, source)` must return `True`:
+missing, failing, or other values deny access. `LoopbackSingleUserPolicy` allows
+it for its single trust domain. `ahp-py/listQuotaSources` returns
+`{"sources": [{"id": "...", "label": "..."}]}`; a gateway can also return `incomplete: true`
+when a source list failed. `ahp-py/readQuota` takes `{"source": "..."}` and
+returns `source`, `snapshot`, and `receivedAt`. The timestamp is when the host
+received the snapshot, not proof of provider freshness. Successful reads are
+cached for up to 60 seconds (shorter at a reported reset); failed reads return
+an error, not stale or zero data.
+Source IDs from a gateway are valid only on that connection.
+
+Quota is not inserted into replayable chat usage or VS Code's quota UI: turn
+subscribers are not necessarily authorized to see the account. There are no
+push updates yet; clients poll the extension.
+
 ## Try it
 
 The wire types and the eleven reducers live in a sibling package,

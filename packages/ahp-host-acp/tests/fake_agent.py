@@ -983,6 +983,8 @@ def main() -> None:
                 "loadSession": True,
                 "sessionCapabilities": {"resume": {}},
             }
+            if os.environ.get("FAKE_ACP_QUOTA") == "1":
+                capabilities["quota"] = {}
             if os.environ.get("FAKE_ACP_MCP_HTTP") == "1":
                 capabilities["mcpCapabilities"] = {"http": True}
             if os.environ.get("FAKE_ACP_PROMPT_CAPS") == "1":
@@ -995,6 +997,22 @@ def main() -> None:
                 if os.environ.get(flag) == "1":
                     capabilities["sessionCapabilities"][name] = {}
             result = {"protocolVersion": 1, "agentCapabilities": capabilities, "authMethods": []}
+        elif method == "quota/status":
+            result = {
+                "pools": [
+                    {
+                        "poolId": "plan",
+                        "meters": [
+                            {
+                                "meterId": "weekly",
+                                "window": "P7D",
+                                "usedPercent": 25,
+                                "resetsAt": "2026-10-09T09:00:00Z",
+                            }
+                        ],
+                    }
+                ]
+            }
         elif method in ("session/new", "session/resume", "session/load", "session/fork"):
             if method == "session/fork" and os.environ.get("FAKE_ACP_FORK") != "1":
                 send({"id": request_id, "error": {"code": -32601, "message": "no fork"}})

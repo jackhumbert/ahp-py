@@ -57,6 +57,7 @@ _KEYS = frozenset(
         "env_allow",
         "policy",
         "usage_per_message",
+        "quota_source",
         "verbose",
     }
 )
@@ -94,6 +95,7 @@ class Settings:
     policy: ToolPolicy | None = None
     #: Also report each model request's usage as it arrives, not only the turn's.
     usage_per_message: bool = False
+    quota_source: bool = False
     verbose: bool = False
 
 
@@ -255,6 +257,9 @@ def load(args: argparse.Namespace) -> Settings:
     usage_per_message = data.get("usage_per_message", False)
     if not isinstance(usage_per_message, bool):
         raise ConfigError("usage_per_message must be true or false")
+    quota_source = data.get("quota_source", False)
+    if not isinstance(quota_source, bool):
+        raise ConfigError("quota_source must be true or false")
     port = pick(args.port, "port", DEFAULT_PORT)
     if not isinstance(port, int) or isinstance(port, bool):
         raise ConfigError("port must be a number")
@@ -272,5 +277,6 @@ def load(args: argparse.Namespace) -> Settings:
         env_allow=_env_allow(data.get("env_allow")),
         policy=_policy(data.get("policy")),
         usage_per_message=usage_per_message,
+        quota_source=quota_source,
         verbose=bool(args.verbose or data.get("verbose", False)),
     )

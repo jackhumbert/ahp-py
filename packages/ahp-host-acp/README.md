@@ -13,8 +13,27 @@ client, a gateway in front of several hosts) can then start and follow sessions
 with it.
 
 Status: pre-alpha. Tested against opencode (`opencode acp`), OpenClaw's ACP
-bridge (`openclaw acp`), Qwen Code (`qwen --acp`) and the package's own
-reference agent (`ahp-acp-openai`).
+bridge (`openclaw acp`), GitHub Copilot CLI (`copilot --acp`), Qwen Code
+(`qwen --acp`) and the package's own reference agent (`ahp-acp-openai`).
+
+## Account quota
+
+Set `quota_source` in the agent's config to opt in to one account quota reader:
+
+| Value | Source |
+|---|---|
+| `"acp"` | ACP `quota/status`, when the configured agent advertises it (including compatible Codex ACP adapters). A separate agent process is initialized without creating a session. |
+| `"ollama"` | Ollama Cloud's balance API, using `OLLAMA_API_KEY`. Included and purchased credits remain separate; legacy plans report session and weekly limits. |
+| `"copilot"` | GitHub's **undocumented** Copilot user endpoint, using `GH_TOKEN`. This endpoint and its response may change. |
+| `"agy"` | `agy usage --json`, for a local Antigravity CLI with that command. Launcher-wrapped agents are not supported. |
+
+These are account-level reads, separate from per-turn token usage. The environment
+and `env_allow` determine which credentials each reader sees; HTTP readers run on
+the host even if the agent has a launcher. Configure the reader for the same
+account as the agent. Reads are authorized by the host policy and cached for
+up to 60 seconds. Ollama's `Retry-After` is respected. Errors do not become zero
+usage. ACP status notifications are not yet incorporated; use another read
+after the cache expires. See [the host's quota contract](../ahp-host/README.md#account-quota).
 
 ## What a client sees
 
@@ -179,6 +198,25 @@ pip install -e .
 python -m ahp_host_acp --config ~/.config/ahp/openclaw.toml
 ```
 
+### GitHub Copilot CLI
+
+Sign in with `copilot login`, then add an agent to the node config:
+
+```toml
+[[agents]]
+type = "acp"
+provider_id = "copilot"
+agent_name = "Copilot"
+command = ["copilot", "--acp"]
+refresh_options = true
+```
+
+The node's roots provide the session folders. The CLI uses its own permissions;
+the host forwards the approval requests it sends. A Windows test with CLI
+1.0.129 verified a text turn and a shell approval prompt, not every feature.
+Copilot treats this adapter as an automated client, not an interactive editor.
+See Security below: the session folder is not a filesystem sandbox.
+
 ### opencode
 
 opencode on Ollama Cloud's GLM 5.3 Flash, through the local signed-in Ollama.
@@ -276,6 +314,7 @@ ollama.com with `OLLAMA_API_KEY`.
 | `model_command` / `--model-command` | Prompt template switching the model, `{model}` standing for the id. For agents without ACP model support. |
 | `[config_options]` | ACP session config options (`session/set_config_option`), fixed on every session: a value id string, or `true`/`false` for a boolean option. Clients see them read-only and cannot change them. OpenClaw offers `thought_level`, `reasoning_level`, `verbose_level`, `elevated_level`, ... |
 | `refresh_options` | `true` asks the agent for its options and models before each new session is configured or created, so a changed option list is offered at once. It starts the agent and opens (and, when the agent can, closes) a session each time. Default `false`: the options are the ones it reported last. |
+| `quota_source` | `"acp"`, `"ollama"`, `"copilot"` or `"agy"`: where to read the account's remaining quota ([Account quota](#account-quota)). Default: none. |
 | `turn_timeout` | Seconds a turn may run. A turn that exceeds it is cancelled (`session/cancel`) and ends with an error that says so; the session stays usable for the next turn. One deadline covers the whole turn, steering follow-ups included, and runs from the first prompt's dispatch, so time waiting for a user's answer to a permission request counts; a cancelled turn also stops any relayed client request waiting on its answer. Default: no deadline. |
 | `steer_method` | The agent's own JSON-RPC method for steering a running turn (ACP has no standard one). A steering message sent while a turn runs goes to the agent as a request with that method and `{"sessionId": <ACP session id>, "prompt": [<ACP content blocks>], "messageId": <id>}`, where `messageId` is the id of the `chat/pendingMessageSet` entry the message came from (the client's id for the queued message, so the agent can report which one it took) and is omitted when there is none; an error from the agent is shown on the turn and the message then runs as the next turn. Unset (default): the message is queued and sent as the next `session/prompt` when the running turn ends, as a follow-up and not an interruption. |
 | `cancel_grace_s` | Seconds (greater than 0) a client's stop waits for the agent to answer the prompt with `cancelled` after `session/cancel`; the turn stays running and relays the agent's updates meanwhile, shows "Stopping", and ends as cancelled when the answer comes, or after this many seconds or at `turn_timeout`, whichever is first. A client sees its `chat/turnCancelled` rejected with `ahp_host.TURN_STOPPING`, and a second stop ends the turn at once. Default: unset, so a stop ends the turn at once. |
@@ -371,7 +410,7 @@ provider = from_config(roots={"work": "~/work"}, command=["opencode", "acp"])
 The file is the config file described under Run it; `port`, `bind`,
 `token_file` and `verbose` are ignored in it (as keywords they are refused, like
 any unknown option). Keyword options (`provider_id`,
-`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `turn_timeout`, `steer_method`, `retract_method`, `cancel_grace_s`, `client_ext_prefixes`, `forward_meta`, `forward_agent_meta`, `forward_update_prefixes`, `meta_filter`, `env`, `models`, `model_command`,
+`agent_name`, `description`, `command`, `launcher`, `env_allow`, `relay_command`, `relay_host`, `policy`, `decline_feedback`, `refresh_options`, `quota_source`, `turn_timeout`, `steer_method`, `retract_method`, `cancel_grace_s`, `client_ext_prefixes`, `forward_meta`, `forward_agent_meta`, `forward_update_prefixes`, `meta_filter`, `env`, `models`, `model_command`,
 `config_options`, `mcp_servers`) override the file, `roots=` (a path, a list of
 paths or a name -> path table) overrides its root, and `state_dir=` its
 state directory.

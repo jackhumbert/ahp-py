@@ -9,6 +9,11 @@ the protocol version — see [`UPSTREAM.md`](UPSTREAM.md) for which protocol
 versions each release speaks.
 
 ## [Unreleased]
+### Added — separately authorized account quota
+
+- Optional account sources have deny-by-default per-connection authorization, bounded caching
+  and sanitized failures. Account data stays out of replayable turn state.
+
 ### Added — `[[fonts]]`: a node declares display fonts to its clients
 
 - A node's TOML grows `[[fonts]]` tables (`family`, `uri` under a served root, optional

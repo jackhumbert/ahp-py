@@ -69,6 +69,8 @@ from claude_agent_sdk import (
     HookMatcher,
     PermissionResultAllow,
     PermissionResultDeny,
+    RateLimitEvent,
+    RateLimitInfo,
     ResultMessage,
     SystemMessage,
     TextBlock,
@@ -134,6 +136,7 @@ from ahp_host_claude.permissions import (
     read_only_hint,
     tool_request,
 )
+from ahp_host_claude.quota import ClaudeQuotaSource
 from ahp_host_claude.remote_control import CONFIG_KEY as RC_CONFIG_KEY
 from ahp_host_claude.remote_control import (
     RemoteControlClient,
@@ -546,6 +549,7 @@ class ClaudeSession:
         disabled: Sequence[str] = (),
         commands: Sequence[Mapping[str, Any]] = (),
         on_model_usage: Callable[[Any], None] | None = None,
+        on_rate_limit: Callable[[RateLimitInfo], None] | None = None,
         usage_per_message: bool = False,
     ) -> None:
         self.context = context
@@ -670,6 +674,7 @@ class ClaudeSession:
             cost_baseline = 0.0  # a new conversation has cost nothing yet
         self.cost_baseline: float | None = cost_baseline
         self._on_model_usage = on_model_usage
+        self._on_rate_limit = on_rate_limit
         #: Report each main-loop request's usage as it arrives (`usage.request_report`),
         #: not only the turn's at its end.
         self._usage_per_message = usage_per_message
@@ -2437,6 +2442,10 @@ class ClaudeSession:
         return item.origin is not None and item.uuid is not None and item.uuid not in self._sent
 
     async def _on_message(self, item: Any) -> None:
+        if isinstance(item, RateLimitEvent):
+            if self._on_rate_limit is not None:
+                self._on_rate_limit(item.rate_limit_info)
+            return
         if await self._to_subagent(item):
             return
         cost: float | None = None
@@ -2938,6 +2947,7 @@ class LocalClaudeSession(ClaudeSession):
             policy=self._policy,
             commands=self._sources.commands or (),
             on_model_usage=self._on_model_usage,
+            on_rate_limit=self._on_rate_limit,
             usage_per_message=self._usage_per_message,
         )
         child._parent = self
@@ -3601,6 +3611,7 @@ class ClaudeProvider:
         rediscover: bool = False,
         lazy_discovery: bool = False,
         usage_per_message: bool = False,
+        quota_source: bool = False,
     ) -> None:
         if not is_valid_provider_id(provider_id):
             raise ValueError(f"invalid provider id: {provider_id!r}")
@@ -3653,6 +3664,7 @@ class ClaudeProvider:
         self.policy = policy
         #: Sessions report each model request's usage (`usage.request_report`).
         self.usage_per_message = usage_per_message
+        self.quota_source = ClaudeQuotaSource() if quota_source else None
         self._dismissed: set[str] = self._load_dismissed()
         #: Slash commands from start-up (`Discovery.commands`), for a session
         #: whose own Claude client has not said yet.
@@ -3865,6 +3877,7 @@ class ClaudeProvider:
             policy=self.policy,
             commands=self._commands,
             on_model_usage=self._learned_from,
+            on_rate_limit=self.quota_source.observe if self.quota_source is not None else None,
             usage_per_message=self.usage_per_message,
             on_chat=self._register_chat,
             plugin_dir=(self._state_dir if self._state_dir is not None else DEFAULT_STATE)

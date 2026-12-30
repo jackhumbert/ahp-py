@@ -103,6 +103,7 @@ def build_host(settings: Settings) -> Host:
             client_methods=settings.client_methods,
             decline_feedback=settings.decline_feedback,
             refresh_options=settings.refresh_options,
+            quota_source=settings.quota_source,
             turn_timeout=settings.turn_timeout,
             steer_method=settings.steer_method,
             retract_method=settings.retract_method,

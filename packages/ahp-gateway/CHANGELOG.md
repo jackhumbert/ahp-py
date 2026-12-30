@@ -16,6 +16,12 @@ Every release states the protocol versions it speaks.
 - The same list is in the root snapshot's `_meta`, because a `reconnect` result has no `_meta` of its own:
   a surface learns there of a node that was down when it initialized. `tests/test_fonts.py`.
 
+### Added — account quota routing
+
+- Forward authorized account sources separately through connection-scoped opaque IDs; mark a
+  source list incomplete when a node cannot supply its list. Each source names its node in
+  `_meta["ahp-gateway/node"]`.
+
 ### Added — relaying an agent's extension requests (`ahp-py/clientExtension`)
 
 - A node's `ahp-py/clientExtension` request reaches the surface connection that holds the session, and

@@ -7,6 +7,11 @@ protocol's own version**, exactly as upstream's clients do. Every release states
 the spec revision it targets.
 
 ## [Unreleased]
+### Added — account quota extension
+
+- Define `ahp-py/quota`, account source discovery and reads, ACP-shaped snapshot validation,
+  and a VS Code metadata projection helper. Shared chat state does not publish account quota.
+
 ### Added — the `ahp-py/fonts` `InitializeResult._meta` extension
 
 - `ext/fonts.py`: `FONTS_META_KEY` ("ahp-py/fonts"), the `FontDeclaration` shape a host puts

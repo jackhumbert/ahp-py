@@ -101,6 +101,7 @@ _KEYS = frozenset(
         "policy",
         "decline_feedback",
         "refresh_options",
+        "quota_source",
         "turn_timeout",
         "steer_method",
         "retract_method",
@@ -151,6 +152,7 @@ class Settings:
     client_methods: bool = False
     decline_feedback: bool = True
     refresh_options: bool = False
+    quota_source: str | None = None
     turn_timeout: float | None = None
     steer_method: str | None = None
     retract_method: str | None = None
@@ -248,6 +250,13 @@ def _refresh_options(data: Mapping[str, Any]) -> bool:
     value = data.get("refresh_options", False)
     if not isinstance(value, bool):
         raise ConfigError("refresh_options must be true or false")
+    return value
+
+
+def _quota_source(data: Mapping[str, Any]) -> str | None:
+    value = data.get("quota_source")
+    if value is not None and value not in ("acp", "ollama", "copilot", "agy"):
+        raise ConfigError("quota_source must be 'acp', 'ollama', 'copilot', or 'agy'")
     return value
 
 
@@ -542,6 +551,7 @@ def load(args: argparse.Namespace) -> Settings:
         client_methods=client_methods,
         decline_feedback=_decline_feedback(data),
         refresh_options=_refresh_options(data),
+        quota_source=_quota_source(data),
         turn_timeout=_turn_timeout(data),
         steer_method=_steer_method(data),
         retract_method=_retract_method(data),

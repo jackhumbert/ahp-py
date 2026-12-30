@@ -6,6 +6,10 @@ Every release states the protocol versions it speaks.
 
 ## [Unreleased]
 
+### Added — account quota requests
+
+- `AhpClient.list_quota_sources()` and `read_quota(source)` call the optional account extension.
+
 ### Added — telling a stopping turn from a failed cancel
 
 - `ActionRejected.is_turn_stopping` is true when the host did not apply our `chat/turnCancelled`

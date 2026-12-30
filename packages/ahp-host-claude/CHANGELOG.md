@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added — passive account quota
+
+- With `quota_source = true`, local Claude SDK rate-limit events become separately authorized
+  account quota snapshots. Windows are individually timestamped; no usage query is made.
+
 ### Added — plugins a client publishes are loaded
 
 - A plugin a client publishes into a session (and an automation run's captured copy) is loaded

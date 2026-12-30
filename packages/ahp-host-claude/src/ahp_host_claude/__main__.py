@@ -127,6 +127,7 @@ async def _run(settings: Settings) -> None:
             env_allow=settings.env_allow,
             policy=settings.policy,
             usage_per_message=settings.usage_per_message,
+            quota_source=settings.quota_source,
             commands=found.commands,
             # Start-up could not say: try again until it can.
             rediscover=not models,

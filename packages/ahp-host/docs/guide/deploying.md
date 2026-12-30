@@ -219,6 +219,11 @@ The other ten — `may_see_channel`, `may_create_session`, `may_access_resource`
 `may_invoke_operation`, `may_push_token`, `may_restore_session`,
 `may_set_root_config` — are each a place a real deployment has an opinion.
 
+One optional hook fails closed. `may_read_quota(info, source)` decides who may see an
+account's remaining quota ([Account quota](../../README.md#account-quota)). A policy without
+it, `OwnedSessionPolicy` included, shows quota to nobody: owning a session is not a claim on
+the account that pays for it. Add the method, returning `True` for the people who may look.
+
 `LoopbackSingleUserPolicy` permits everything, and is safe **only** because the
 demo binds to loopback. It is not a starting point for a deployment; it is the
 absence of one.

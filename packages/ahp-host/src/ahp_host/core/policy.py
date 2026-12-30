@@ -124,6 +124,10 @@ class Policy(Protocol):
     ``PermissionDenied``. A model call runs any prompt with the host's
     credentials outside any session, so a deployment that limits a peer to
     particular sessions should refuse it here. Absent, every admitted peer may.
+
+    OPTIONAL ``may_read_quota(info: ConnectionInfo, source: str) -> bool``
+    authorizes account quota discovery and reads separately from sessions.
+    Absent, raising, or returning anything other than ``True`` denies access.
     """
 
     def authorize_connection(self, info: ConnectionInfo) -> bool:
@@ -262,6 +266,9 @@ class LoopbackSingleUserPolicy:
         return True
 
     def may_create_session(self, info: ConnectionInfo, params: Mapping[str, Any]) -> bool:
+        return True
+
+    def may_read_quota(self, info: ConnectionInfo, source: str) -> bool:
         return True
 
     def may_access_resource(self, info: ConnectionInfo, operation: str, uri: str) -> bool:

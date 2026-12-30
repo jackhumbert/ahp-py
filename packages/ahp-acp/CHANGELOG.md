@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added — ACP account quota
+
+- `AcpClient.quota_status()` reads the unstable ACP quota snapshot when advertised.
+
 ### Fixed — review fixes
 
 - stderr keeps draining past a line longer than the stream limit; one long line used to stop

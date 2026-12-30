@@ -8,6 +8,7 @@ import pytest
 
 from ahp_acp import (
     AcpClient,
+    AcpError,
     AgentMessageChunk,
     CompactionUpdate,
     NoticeUpdate,
@@ -158,6 +159,35 @@ async def test_capability_gating(make_client: MakeClient) -> None:
         ):
             with pytest.raises(UnsupportedError):
                 await call
+
+
+@pytest.mark.parametrize("capabilities", [{}, {"quota": None}])
+async def test_quota_needs_the_capability(
+    make_client: MakeClient, capabilities: dict[str, Any]
+) -> None:
+    init = {"protocolVersion": 1, "agentCapabilities": capabilities}
+    async with make_client({"responses": {"initialize": init}}) as client:
+        await client.initialize()
+        with pytest.raises(UnsupportedError):
+            await client.quota_status()
+
+
+async def test_quota_status_returns_the_snapshot(make_client: MakeClient) -> None:
+    init = {"protocolVersion": 1, "agentCapabilities": {"quota": {}}}
+    snapshot = {"pools": [{"poolId": "plan", "meters": []}], "_meta": {"_example/x": 1}}
+    script = {"responses": {"initialize": init, "quota/status": snapshot}}
+    async with make_client(script) as client:
+        await client.initialize()
+        assert await client.quota_status() == snapshot
+
+
+async def test_quota_status_refuses_a_result_without_pools(make_client: MakeClient) -> None:
+    init = {"protocolVersion": 1, "agentCapabilities": {"quota": {}}}
+    script = {"responses": {"initialize": init, "quota/status": {"meters": []}}}
+    async with make_client(script) as client:
+        await client.initialize()
+        with pytest.raises(AcpError, match="invalid quota snapshot"):
+            await client.quota_status()
 
 
 async def test_advertised_methods_are_sent(make_client: MakeClient) -> None:
