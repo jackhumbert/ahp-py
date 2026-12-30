@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from ahp_host.provider.base import AgentSessionContext, ChatContext
+from ahp_protocol.ext.quota import STATUS_REASON_META_KEY
 from claude_agent_sdk import RateLimitEvent, RateLimitInfo
 
 from ahp_host_claude.agent import from_config, parse_agent_options
 from ahp_host_claude.provider import ClaudeProvider
+from ahp_host_claude.quota import ClaudeQuotaSource
 
 
 async def test_events_from_local_chats_update_separate_windows(tmp_path: Path) -> None:
@@ -53,6 +56,33 @@ async def test_events_from_local_chats_update_separate_windows(tmp_path: Path) -
     assert meters[0]["resetsAt"] == datetime.fromtimestamp(reset, UTC).isoformat()
     assert meters[0]["_meta"]["ahp-py/observedAt"]
     assert "resetsAt" not in meters[1]
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "why"),
+    [
+        ("overage_not_provisioned", "unavailable", "Not turned on for this account"),
+        ("out_of_credits", "exceeded", None),
+        ("org_spend_cap_reached", "exceeded", None),
+        (None, "exceeded", None),
+    ],
+)
+@pytest.mark.parametrize("kind", ["five_hour", "overage", None])
+async def test_extra_usage_that_is_off_is_not_a_limit_reached(
+    kind: Any, reason: str | None, status: str, why: str | None
+) -> None:
+    source = ClaudeQuotaSource()
+    source.observe(
+        RateLimitInfo(
+            status="rejected" if kind == "overage" else "allowed",
+            rate_limit_type=kind,
+            overage_status="rejected",
+            overage_disabled_reason=reason,
+        )
+    )
+    meter = (await source.read_quota())["pools"][-1]["meters"][0]
+    assert (meter["meterId"], meter["status"]) == ("overage", status)
+    assert meter["_meta"].get(STATUS_REASON_META_KEY) == why
 
 
 def test_quota_requires_opt_in(tmp_path: Path) -> None:

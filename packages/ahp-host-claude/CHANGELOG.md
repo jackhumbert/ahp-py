@@ -6,6 +6,7 @@
 
 - With `quota_source = true`, local Claude SDK rate-limit events become separately authorized
   account quota snapshots. Windows are individually timestamped; no usage query is made.
+- Extra usage the account does not have is `unavailable` with a reason, not `exceeded`.
 
 ### Added — plugins a client publishes are loaded
 

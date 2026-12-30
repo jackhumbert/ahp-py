@@ -17,6 +17,9 @@ QUOTA_CAPABILITY: Final = "ahp-py/quota"
 QUOTA_LIST_METHOD: Final = "ahp-py/listQuotaSources"
 QUOTA_READ_METHOD: Final = "ahp-py/readQuota"
 
+#: A meter's `_meta` key: a short sentence on why it has the `status` it has.
+STATUS_REASON_META_KEY: Final = "ahp-py/statusReason"
+
 #: Far deeper than any real snapshot; bounds the recursion over untrusted `_meta`.
 _MAX_DEPTH: Final = 32
 

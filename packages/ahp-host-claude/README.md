@@ -21,6 +21,8 @@ does not query `/usage`, and each window has its own
 `receivedAt` is the host read time, not the event time. The 60-second host
 cache can delay a newer event. Only enable this for sessions using the same
 Claude account, and restart the host if that account changes.
+Extra usage that is turned off or not in the plan is `unavailable`, with the
+reason in `_meta["ahp-py/statusReason"]`; out of credits is `exceeded`.
 See [the host's quota contract](../ahp-host/README.md#account-quota).
 
 ## What a client sees

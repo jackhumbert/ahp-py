@@ -41,6 +41,10 @@ cached for up to 60 seconds (shorter at a reported reset); failed reads return
 an error, not stale or zero data.
 Source IDs from a gateway are valid only on that connection.
 
+A meter's `status` is `ok`, `warning`, `exceeded` or `unavailable` (the account
+does not have it, as opposed to having used it up). `_meta["ahp-py/statusReason"]`
+can say why, as a short sentence to show.
+
 Quota is not inserted into replayable chat usage or VS Code's quota UI: turn
 subscribers are not necessarily authorized to see the account. There are no
 push updates yet; clients poll the extension.

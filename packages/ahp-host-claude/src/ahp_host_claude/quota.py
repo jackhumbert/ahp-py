@@ -8,6 +8,7 @@ import math
 from datetime import UTC, datetime
 from typing import Any
 
+from ahp_protocol.ext.quota import STATUS_REASON_META_KEY
 from claude_agent_sdk import RateLimitInfo
 
 _WINDOWS = {
@@ -17,7 +18,31 @@ _WINDOWS = {
     "seven_day_sonnet": "P7D",
 }
 _STATUSES = {"allowed": "ok", "allowed_warning": "warning", "rejected": "exceeded"}
+#: Why extra usage was refused, where that is not a limit reached: it is off, not
+#: in the plan, or unknown. Claude Code reports all of them as `rejected`. Its
+#: other reasons (out of credits, a spend cap hit) are limits, and so is none.
+_UNAVAILABLE = {
+    "overage_not_provisioned": "Not turned on for this account",
+    "no_limits_configured": "Not turned on for this account",
+    "org_level_disabled": "Turned off by the organization",
+    "org_service_level_disabled": "Turned off by the organization",
+    "member_level_disabled": "Turned off for this account by its admin",
+    "member_zero_credit_limit": "Turned off for this account by its admin",
+    "group_zero_credit_limit": "Turned off for this group by its admin",
+    "seat_tier_level_disabled": "Not included in this plan",
+    "seat_tier_zero_credit_limit": "Not included in this plan",
+    "fetch_error": "Claude could not check it",
+    "unknown": "Claude did not say why",
+}
 _log = logging.getLogger(__name__)
+
+
+def _explain_overage(meter: dict[str, Any], info: RateLimitInfo) -> None:
+    """Call refused extra usage unavailable, and say why, unless a limit was reached."""
+    reason = info.overage_disabled_reason
+    if meter.get("status") == "exceeded" and isinstance(reason, str) and reason in _UNAVAILABLE:
+        meter["status"] = "unavailable"
+        meter["_meta"][STATUS_REASON_META_KEY] = _UNAVAILABLE[reason]
 
 
 class ClaudeQuotaSource:
@@ -40,6 +65,8 @@ class ClaudeQuotaSource:
             meter["window"] = _WINDOWS[kind]
         if isinstance(info.status, str) and info.status in _STATUSES:
             meter["status"] = _STATUSES[info.status]
+        if kind == "overage":
+            _explain_overage(meter, info)
         fraction = info.utilization
         if (
             isinstance(fraction, (int, float))
@@ -65,6 +92,7 @@ class ClaudeQuotaSource:
         }
         if isinstance(info.overage_status, str) and info.overage_status in _STATUSES:
             meter["status"] = _STATUSES[info.overage_status]
+        _explain_overage(meter, info)
         if info.overage_resets_at is not None:
             try:
                 meter["resetsAt"] = datetime.fromtimestamp(info.overage_resets_at, UTC).isoformat()
