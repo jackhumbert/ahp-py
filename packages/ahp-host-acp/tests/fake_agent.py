@@ -38,6 +38,8 @@ The prompt text picks the behaviour:
                    it with all of PERMISSION_OPTIONS; reply ``chose <optionId>``
 - ``permissionafter [S, A]``  send the `tool_call` S, then ask permission for the
                    toolCall A (often only S's id); reply ``chose <optionId>``
+- ``elicit J``     J is an `elicitation/create` params object (the rest of the first line):
+                   send it with this session's id; reply the result (or the error) as JSON
 - ``permmeta``     ask permission for a call with a `_meta` on the request (a vendor key, a
                    secret and an `ahp-py/` key); reply ``{"chose": id, "meta": the result's _meta}``
 - ``steerable``    text "ready", then wait for a request `_acme/steer` and answer it; reply
@@ -535,6 +537,12 @@ def prompt(session_id: str, words: str) -> dict[str, Any]:
     if words.startswith("/model "):
         state["model"] = words.split()[1]
         text(session_id, f"Model set to {state['model']}")
+        return {"stopReason": "end_turn"}
+    if words.startswith("elicit "):
+        asked = json.loads(words.split("\n", 1)[0][len("elicit ") :])
+        reply = ask("elicitation/create", {"sessionId": session_id, **asked})
+        answer = reply["result"] if "result" in reply else {"error": reply.get("error")}
+        text(session_id, json.dumps(answer))
         return {"stopReason": "end_turn"}
     if words in ("steerable", "steererror"):
         text(session_id, "ready")

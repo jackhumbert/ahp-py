@@ -53,6 +53,7 @@ async def test_acphostfs_capabilities(tmp_path: Path) -> None:
         assert json.loads(await _say(session, "caps")) == {
             "fs": {"readTextFile": True, "writeTextFile": True},
             "terminal": True,
+            "elicitation": {"form": {}},
         }
     finally:
         await session.aclose()
@@ -63,6 +64,7 @@ async def test_acphostfs_capabilities(tmp_path: Path) -> None:
         assert json.loads(await _say(off, "caps")) == {
             "fs": {"readTextFile": False, "writeTextFile": False},
             "terminal": False,
+            "elicitation": {"form": {}},
         }
     finally:
         await off.aclose()

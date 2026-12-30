@@ -11,6 +11,8 @@ is its own conversation. Per chat it translates:
   reasoning, tool calls, usage);
 - `session/request_permission` -> the host's `confirm_tool_call`, with the
   agent's own options (:mod:`ahp_host_acp.permissions`);
+- `elicitation/create` (a form) -> the host's `request_input`, one question
+  per field (:mod:`ahp_host_acp.elicitation`);
 - a stop -> `session/cancel` for that chat's session (`CancelsChats`).
 
 Out of turn, through the session's `SessionPublisher`:
@@ -114,7 +116,7 @@ from ahp_host.provider.base import (
 from ahp_host.provider.policy import ToolPolicy
 from ahp_host.provider.spawn import child_env
 
-from ahp_host_acp import client_methods, client_tools, permissions, prompts
+from ahp_host_acp import client_methods, client_tools, elicitation, permissions, prompts
 from ahp_host_acp import commands as slash
 from ahp_host_acp import plan as plans
 from ahp_host_acp.catalogue import Catalogue
@@ -632,10 +634,12 @@ class AcpSession:
                         "writeTextFile": spec.client_methods,
                     },
                     "terminal": spec.client_methods,
+                    "elicitation": elicitation.CAPABILITIES,
                 },
                 on_update=self._on_update,
                 on_permission=self._request_permission,
                 on_request=self._on_request,
+                on_elicitation=self._elicit,
                 protocol_version=PROTOCOL_VERSION,
             )
             await agent.connect()
@@ -1729,6 +1733,28 @@ class AcpSession:
         return screen(
             PERMISSION_REQUEST, meta, self._spec.forward_agent_meta, self._spec.meta_filter
         )
+
+    async def _elicit(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Put the agent's form (`elicitation/create`) to the user and wait.
+
+        Asked in the chat whose turn is running; with no turn there is no one
+        to ask, and the agent is told ``cancel``. The mapping, and why a form
+        that cannot be shown whole is not shown at all, is
+        :mod:`ahp_host_acp.elicitation`.
+        """
+        chat = self._chat_of(params.get("sessionId"))
+        sink = chat.sink if chat is not None else None
+        if chat is None or sink is None:
+            return dict(elicitation.CANCEL)
+        request = elicitation.input_request(params)
+        if request is None:
+            log.info("elicitation not shown: not a form this host can render")
+            return dict(elicitation.CANCEL)
+        try:
+            outcome = await sink.request_input(request)
+        except asyncio.CancelledError:
+            return dict(elicitation.CANCEL)  # the turn ended while the form was open
+        return elicitation.response(params, outcome)
 
     # -- turns ---------------------------------------------------------------
 

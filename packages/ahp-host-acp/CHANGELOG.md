@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added — the agent can ask the user questions
+
+- ACP's `elicitation/create` (unstable), form mode, is put to the user as an input request
+  (`TurnSink.request_input`): each field of `requestedSchema` is one question (a string is
+  `text`, or `single-select` with `enum`/`oneOf`; `number`, `integer`, `boolean`; an array of
+  choices is `multi-select`), with its title, description, bounds, default and `required`. An
+  accepted request answers `accept` with the answered fields as `content`; a declined one
+  `decline`; a dismissed one, or one still open when the turn ends, `cancel`. The client
+  capabilities now say `elicitation: {form: {}}`; a URL elicitation, a form with a field of a
+  kind not listed, or one sent when no turn is running is answered `cancel` without being shown.
+  `elicitation.py`, `tests/test_elicitation.py`.
+
 ### Added — host-run commands are shown as AHP terminals
 
 - With `[policy] host_tools = true`, a command the agent runs through `terminal/*` opens an AHP

@@ -29,6 +29,12 @@ reference agent (`ahp-acp-openai`).
   them ("Allow once", "Always allow", "Reject"...), and the agent gets exactly
   the one the user picks. A plain approve or deny means *once*. A call that
   shows a diff is previewed in the prompt, so the change can be read first.
+- **Questions**: an `elicitation/create` form (ACP, unstable) becomes an input
+  request, one question per field: text, number, yes/no, a single choice or
+  several. The answers go back as the form's `content`; declining or
+  dismissing it is `decline` or `cancel`. Only forms are offered
+  (`clientCapabilities.elicitation.form`); a URL elicitation, or a form with a
+  field of an unknown kind, is answered `cancel` without being shown.
 - **Chats**: every chat in a session is its own conversation, with its own
   ACP session in the session's agent process (`multipleChats`). A chat can be
   forked when the agent can fork a session (ACP's `session/fork`), at its
